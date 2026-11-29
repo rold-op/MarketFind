@@ -1,0 +1,181 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import '../core/theme/app_colors.dart';
+
+class ProductImageView extends StatelessWidget {
+  final String? imageUrl;
+  final String productName;
+  final String? categoryName;
+  final double? width;
+  final double? height;
+  final BorderRadius? borderRadius;
+  final BoxFit fit;
+
+  const ProductImageView({
+    super.key,
+    required this.imageUrl,
+    required this.productName,
+    this.categoryName,
+    this.width,
+    this.height,
+    this.borderRadius,
+    this.fit = BoxFit.cover,
+  });
+
+  bool _isValidHttpUrl(String? raw) {
+    if (raw == null) return false;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return false;
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  String get _resolvedFallbackUrl {
+    final text =
+        '${productName.toLowerCase()} ${(categoryName ?? '').toLowerCase()}';
+
+    if (text.contains('laptop') ||
+        text.contains('macbook') ||
+        text.contains('notebook pc')) {
+      return 'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=600&q=80';
+    }
+    if (text.contains('phone') ||
+        text.contains('iphone') ||
+        text.contains('samsung') ||
+        text.contains('charger') ||
+        text.contains('earphone') ||
+        text.contains('powerbank')) {
+      return 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=600&q=80';
+    }
+    if (text.contains('calculator') ||
+        text.contains('casio') ||
+        text.contains('scientific')) {
+      return 'https://images.unsplash.com/photo-1587145820266-a5951ee6f620?auto=format&fit=crop&w=600&q=80';
+    }
+    if (text.contains('pen') ||
+        text.contains('notebook') ||
+        text.contains('paper') ||
+        text.contains('school') ||
+        text.contains('bond')) {
+      return 'https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&fit=crop&w=600&q=80';
+    }
+    if (text.contains('rice') ||
+        text.contains('coffee') ||
+        text.contains('noodle') ||
+        text.contains('food') ||
+        text.contains('grocery') ||
+        text.contains('water')) {
+      return 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
+    }
+    if (text.contains('fan') ||
+        text.contains('lamp') ||
+        text.contains('kettle') ||
+        text.contains('dorm') ||
+        text.contains('appliance')) {
+      return 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=600&q=80';
+    }
+    if (text.contains('bag') || text.contains('backpack')) {
+      return 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=600&q=80';
+    }
+    return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80';
+  }
+
+  IconData get _categoryIcon {
+    final text =
+        '${productName.toLowerCase()} ${(categoryName ?? '').toLowerCase()}';
+    if (text.contains('laptop') ||
+        text.contains('phone') ||
+        text.contains('electronic')) {
+      return Icons.devices_rounded;
+    }
+    if (text.contains('school') ||
+        text.contains('pen') ||
+        text.contains('calculator')) {
+      return Icons.edit_note_rounded;
+    }
+    if (text.contains('food') ||
+        text.contains('grocery') ||
+        text.contains('rice')) {
+      return Icons.local_grocery_store_rounded;
+    }
+    return Icons.shopping_bag_rounded;
+  }
+
+  int? _cacheDimension(double? logicalSize, double dpr) {
+    if (logicalSize == null || !logicalSize.isFinite || logicalSize <= 0) {
+      return null;
+    }
+    return (logicalSize * dpr).round().clamp(32, 1600);
+  }
+
+  Widget _iconPlaceholder(BuildContext context, {required bool isError}) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final memW = _cacheDimension(width, dpr);
+    final memH = _cacheDimension(height, dpr);
+
+    if (isError && _isValidHttpUrl(imageUrl)) {
+      return CachedNetworkImage(
+        imageUrl: _resolvedFallbackUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        memCacheWidth: memW,
+        memCacheHeight: memH,
+        placeholder: (_, __) => _iconBox(isError: true),
+        errorWidget: (_, __, ___) => _iconBox(isError: true),
+      );
+    }
+
+    return _iconBox(isError: isError);
+  }
+
+  Widget _iconBox({required bool isError}) {
+    return Container(
+      width: width,
+      height: height,
+      color: isError
+          ? AppColors.lightPinkBlush
+          : AppColors.lightPinkBlush.withValues(alpha: 0.55),
+      alignment: Alignment.center,
+      child: Icon(
+        _categoryIcon,
+        color: isError
+            ? AppColors.primaryMaroon
+            : AppColors.primaryMaroon.withValues(alpha: 0.45),
+        size: 28,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasCustomUrl = _isValidHttpUrl(imageUrl);
+    final effectiveUrl = hasCustomUrl ? imageUrl!.trim() : _resolvedFallbackUrl;
+    final radius = borderRadius ?? BorderRadius.circular(14);
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+
+    return Semantics(
+      label: productName,
+      image: true,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: CachedNetworkImage(
+            imageUrl: effectiveUrl,
+            width: width,
+            height: height,
+            fit: fit,
+            memCacheWidth: _cacheDimension(width, dpr),
+            memCacheHeight: _cacheDimension(height, dpr),
+            placeholder: (ctx, __) => _iconPlaceholder(ctx, isError: false),
+            errorWidget: (ctx, __, ___) => _iconPlaceholder(ctx, isError: true),
+          ),
+        ),
+      ),
+    );
+  }
+}

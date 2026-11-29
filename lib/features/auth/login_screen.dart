@@ -1,0 +1,397 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/theme/app_colors.dart';
+import '../../providers/app_providers.dart';
+import '../../util/validators.dart';
+import '../../widgets/marketfind_logo.dart';
+
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends ConsumerState<LoginScreen>
+    with SingleTickerProviderStateMixin {
+  final _formKey = GlobalKey<FormState>();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+
+  late final AnimationController _entranceController;
+  late final Animation<Offset> _slideAnimation;
+  late final Animation<double> _fadeAnimation;
+
+  bool _obscurePassword = true;
+  bool _loading = false;
+  bool _showResendVerification = false;
+  String? _statusMessage;
+  bool _isError = true;
+  bool _checkedRouteExtra = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 540),
+    );
+
+    final curved = CurvedAnimation(
+      parent: _entranceController,
+      curve: Curves.easeOutCubic,
+    );
+
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.14),
+      end: Offset.zero,
+    ).animate(curved);
+
+    _fadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(curved);
+
+    _entranceController.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_checkedRouteExtra) return;
+    _checkedRouteExtra = true;
+
+    final extra = GoRouterState.of(context).extra;
+    if (extra is Map && extra['registered'] == true) {
+      final email = extra['email'] as String?;
+      if (email != null && email.isNotEmpty) {
+        _emailCtrl.text = email;
+      }
+      _isError = false;
+      _statusMessage = 'Account registered successfully! Please sign in.';
+    }
+  }
+
+  @override
+  void dispose() {
+    _entranceController.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _loading = true;
+      _statusMessage = null;
+      _showResendVerification = false;
+    });
+
+    try {
+      final client = ref.read(supabaseClientProvider);
+      final email = _emailCtrl.text.trim();
+
+      final res = await client.auth.signInWithPassword(
+        email: email,
+        password: _passwordCtrl.text,
+      );
+
+      final user = res.user;
+      if (user == null || user.emailConfirmedAt == null) {
+        await client.auth.signOut();
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _isError = true;
+          _showResendVerification = true;
+          _statusMessage =
+              'Your email ($email) is not verified yet. Please confirm your email before signing in.';
+        });
+        return;
+      }
+
+      final profileRow = await client
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      final role = (profileRow?['role'] as String?) ??
+          (user.userMetadata?['role'] as String?) ??
+          'shopper';
+
+      ref.invalidate(currentProfileProvider);
+      if (!mounted) return;
+      setState(() => _loading = false);
+
+      if (role == 'admin') {
+        context.go('/admin/dashboard');
+      } else if (role == 'merchant') {
+        context.go('/merchant/dashboard');
+      } else {
+        context.go('/shopper/home');
+      }
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      final unconfirmed =
+          e.message.toLowerCase().contains('email not confirmed');
+      setState(() {
+        _loading = false;
+        _isError = true;
+        _showResendVerification = unconfirmed;
+        _statusMessage = unconfirmed
+            ? 'Email not confirmed yet. Check your inbox to verify your account.'
+            : e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _isError = true;
+        _statusMessage = 'Unable to sign in: $e';
+      });
+    }
+  }
+
+  Future<void> _resendConfirmation() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) return;
+
+    setState(() => _loading = true);
+    try {
+      await ref.read(supabaseClientProvider).auth.resend(
+            type: OtpType.signup,
+            email: email,
+          );
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _isError = false;
+        _showResendVerification = false;
+        _statusMessage = 'Verification email resent to $email.';
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _isError = true;
+        _statusMessage = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _isError = true;
+        _statusMessage = 'Unable to resend verification email: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FB),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: FadeTransition(
+              opacity: _fadeAnimation,
+              child: SlideTransition(
+                position: _slideAnimation,
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 32, 20, 32),
+                  children: [
+                    const Center(child: MarketFindLogo(iconSize: 30)),
+                    const SizedBox(height: 24),
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: AppColors.pureWhite,
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.darkNavy.withValues(alpha: 0.06),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Welcome back',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                  ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Sign in with your verified email to compare prices across Marawi & MSU.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    color: AppColors.mutedSlate,
+                                  ),
+                            ),
+                            const SizedBox(height: 20),
+                            if (_statusMessage != null) ...[
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _isError
+                                      ? AppColors.outOfStockBg
+                                      : AppColors.inStockBg,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: (_isError
+                                            ? AppColors.outOfStockRed
+                                            : AppColors.inStockGreen)
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _statusMessage!,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.darkNavy,
+                                      ),
+                                    ),
+                                    if (_showResendVerification) ...[
+                                      const SizedBox(height: 8),
+                                      GestureDetector(
+                                        onTap: _loading
+                                            ? null
+                                            : _resendConfirmation,
+                                        child: const Text(
+                                          'Resend Verification Email →',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.primaryMaroon,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            TextFormField(
+                              controller: _emailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              validator: Validators.email,
+                              decoration: const InputDecoration(
+                                labelText: 'Email Address',
+                                hintText: 'you@domain.com',
+                                prefixIcon: Icon(Icons.mail_outline_rounded),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _passwordCtrl,
+                              obscureText: _obscurePassword,
+                              onFieldSubmitted: (_) => _signIn(),
+                              validator: (v) => (v == null || v.isEmpty)
+                                  ? 'Please enter your password'
+                                  : null,
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                prefixIcon:
+                                    const Icon(Icons.lock_outline_rounded),
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () =>
+                                    context.push('/forgot-password'),
+                                child: const Text('Forgot Password?'),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            ElevatedButton(
+                              onPressed: _loading ? null : _signIn,
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              child: _loading
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: AppColors.pureWhite,
+                                      ),
+                                    )
+                                  : const Text('Sign In'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          "Don't have an account? ",
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: AppColors.mutedSlate,
+                                  ),
+                        ),
+                        GestureDetector(
+                          onTap: () => context.go('/register'),
+                          child: const Text(
+                            'Create Account',
+                            style: TextStyle(
+                              color: AppColors.primaryMaroon,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
