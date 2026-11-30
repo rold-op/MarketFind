@@ -198,16 +198,16 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                       scrollDirection: Axis.horizontal,
                       children: [
                         _ReferenceStoreVariantCard(
-                          ribbonText: 'Watchlist',
+                          ribbonText: 'Pending',
                           ribbonColor: AppColors.inkBlack,
                           title: 'No Store Listings Yet',
-                          subtitle: 'Tap heart to track',
+                          subtitle: 'Unavailable',
                           imageUrl: product.primaryImageUrl,
                           productName: product.name,
-                          selected: true,
+                          selected: false,
                           isDark: isDark,
                           borderColor: borderColor,
-                          onTap: toggleSaved,
+                          onTap: null,
                         ),
                       ],
                     )
@@ -530,7 +530,7 @@ class _ReferenceStoreVariantCard extends StatelessWidget {
   final bool selected;
   final bool isDark;
   final Color borderColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _ReferenceStoreVariantCard({
     required this.ribbonText,
@@ -542,7 +542,7 @@ class _ReferenceStoreVariantCard extends StatelessWidget {
     required this.selected,
     required this.isDark,
     required this.borderColor,
-    required this.onTap,
+    this.onTap,
   });
 
   @override
@@ -551,106 +551,110 @@ class _ReferenceStoreVariantCard extends StatelessWidget {
     final activeBorder = isDark ? AppColors.primaryMaroon : AppColors.inkBlack;
     final primaryText = isDark ? const Color(0xFFF4F1F6) : AppColors.inkBlack;
 
+    final cardContent = Container(
+      width: 118,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: selected ? activeBorder : borderColor,
+          width: selected ? 1.8 : 1.0,
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Flush top-right corner badge (matching "+Caffeine" tag)
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 7,
+                vertical: 3.5,
+              ),
+              decoration: BoxDecoration(
+                color: ribbonColor,
+                borderRadius: const BorderRadius.only(
+                  topRight: Radius.circular(8),
+                  bottomLeft: Radius.circular(6),
+                ),
+              ),
+              child: Text(
+                ribbonText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: AppTheme.fontFamily,
+                  color: AppColors.pureWhite,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  height: 1.0,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 26, 8, 10),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SizedBox(
+                  width: 50,
+                  height: 50,
+                  child: ProductImageView(
+                    imageUrl: imageUrl,
+                    productName: productName,
+                    width: 50,
+                    height: 50,
+                    fit: BoxFit.contain,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: AppTheme.fontFamily,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: primaryText,
+                    height: 1.2,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: AppTheme.fontFamily,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? AppColors.primaryMaroon
+                        : AppColors.mutedSlate,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
     return Material(
       color: cardBg,
       borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          width: 118,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? activeBorder : borderColor,
-              width: selected ? 1.8 : 1.0,
-            ),
-          ),
-          child: Stack(
-            children: [
-              // Flush top-right corner badge (matching "+Caffeine" tag)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ribbonColor,
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(8),
-                      bottomLeft: Radius.circular(6),
-                    ),
-                  ),
-                  child: Text(
-                    ribbonText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: AppTheme.fontFamily,
-                      color: AppColors.pureWhite,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      height: 1.0,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 26, 8, 10),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    SizedBox(
-                      width: 50,
-                      height: 50,
-                      child: ProductImageView(
-                        imageUrl: imageUrl,
-                        productName: productName,
-                        width: 50,
-                        height: 50,
-                        fit: BoxFit.contain,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontFamily,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: primaryText,
-                        height: 1.2,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontFamily,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: selected
-                            ? AppColors.primaryMaroon
-                            : AppColors.mutedSlate,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: onTap != null
+          ? InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(10),
+              child: cardContent,
+            )
+          : cardContent,
     );
   }
 }
