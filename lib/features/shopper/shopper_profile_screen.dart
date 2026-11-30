@@ -1,9 +1,10 @@
 import 'dart:typed_data';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../providers/app_providers.dart';
 import '../../util/auth_dialogs.dart';
@@ -299,8 +300,15 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
             ),
           ),
           SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+            child: ResponsiveContentContainer(
+              maxWidth: 760,
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  ResponsiveInfo.of(context).horizontalPadding,
+                  14,
+                  ResponsiveInfo.of(context).horizontalPadding,
+                  ResponsiveInfo.of(context).bottomContentPadding,
+                ),
               children: [
                 Text(
                   _tr(lang, 'profile'),
@@ -480,6 +488,7 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                   ],
                 ),
               ],
+            ),
             ),
           ),
         ],
@@ -1088,23 +1097,28 @@ class _SettingsCardGroup extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
-        children: List.generate(items.length, (i) {
-          return Column(
-            children: [
-              items[i],
-              if (i < items.length - 1)
-                Divider(
-                  height: 1,
-                  indent: 56,
-                  endIndent: 18,
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : const Color(0xFFF0F1F4),
-                ),
-            ],
-          );
-        }),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: List.generate(items.length, (i) {
+            return Column(
+              children: [
+                items[i],
+                if (i < items.length - 1)
+                  Divider(
+                    height: 1,
+                    indent: 56,
+                    endIndent: 18,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : const Color(0xFFF0F1F4),
+                  ),
+              ],
+            );
+          }),
+        ),
       ),
     );
   }

@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/store_product_listing.dart';
@@ -112,8 +113,15 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
           }
           final maxSavings = highestPrice - lowestPrice;
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          final info = ResponsiveInfo.of(context);
+          final hPad = info.horizontalPadding;
+
+          return SafeArea(
+            top: false,
+            child: ResponsiveContentContainer(
+              maxWidth: 1100,
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 40),
             children: [
               // Product Summary Banner
               Container(
@@ -369,8 +377,10 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
                   );
                 }),
             ],
-          );
-        },
+          ),
+        ),
+      );
+    },
       ),
     );
   }

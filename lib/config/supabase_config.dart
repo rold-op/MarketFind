@@ -12,8 +12,12 @@ class SupabaseConfig {
       // Fallback if .env is not bundled (e.g., Flutter Web)
     }
 
-    final envUrl = dotenv.maybeGet('SUPABASE_URL')?.trim() ?? '';
-    final envAnonKey = dotenv.maybeGet('SUPABASE_ANON_KEY')?.trim() ?? '';
+    final envUrl = dotenv.isInitialized
+        ? (dotenv.maybeGet('SUPABASE_URL')?.trim() ?? '')
+        : '';
+    final envAnonKey = dotenv.isInitialized
+        ? (dotenv.maybeGet('SUPABASE_ANON_KEY')?.trim() ?? '')
+        : '';
 
     final url = envUrl.isNotEmpty ? envUrl : EnvConfig.supabaseUrl.trim();
     final anonKey =
@@ -27,7 +31,7 @@ class SupabaseConfig {
 
     await Supabase.initialize(
       url: url,
-      anonKey: anonKey,
+      publishableKey: anonKey,
     );
   }
 

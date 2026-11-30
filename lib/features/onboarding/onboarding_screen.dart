@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../routing/route_names.dart';
 import '../../widgets/marketfind_logo.dart';
@@ -44,16 +45,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final info = ResponsiveInfo.of(context);
+    final compactVertical = info.isUltraCompact || info.isShortViewport;
+    final horizontalPad = info.horizontalPadding;
+    final verticalPad = compactVertical ? 12.0 : 24.0;
+    final badgeSize = compactVertical ? 68.0 : 104.0;
+    final useWideSlide = info.width >= 720 && info.isLandscape;
+
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: ResponsiveContentContainer(
+          maxWidth: info.isCompact ? double.infinity : 760,
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPad,
+            vertical: verticalPad,
+          ),
           child: Column(
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const MarketFindLogo(iconSize: 26),
+                  Flexible(
+                    child: MarketFindLogo(
+                      iconSize: info.isUltraCompact ? 22 : 26,
+                    ),
+                  ),
                   TextButton(
                     onPressed: () => context.go(RouteNames.login),
                     child: const Text('Skip'),
@@ -67,45 +83,80 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   onPageChanged: (idx) => setState(() => _pageIndex = idx),
                   itemBuilder: (context, index) {
                     final slide = _slides[index];
+                    final heroBadge = Container(
+                      width: badgeSize,
+                      height: badgeSize,
+                      decoration: const BoxDecoration(
+                        color: AppColors.lightPinkBlush,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        slide.icon,
+                        size: compactVertical ? 34 : 48,
+                        color: AppColors.primaryMaroon,
+                      ),
+                    );
+                    final copyBlock = ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: useWideSlide
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            slide.title,
+                            textAlign: useWideSlide
+                                ? TextAlign.start
+                                : TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineMedium
+                                ?.copyWith(
+                                  fontSize: compactVertical ? 19 : null,
+                                ),
+                          ),
+                          SizedBox(height: compactVertical ? 8 : 12),
+                          Text(
+                            slide.subtitle,
+                            textAlign: useWideSlide
+                                ? TextAlign.start
+                                : TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  color: AppColors.mutedSlate,
+                                  height: 1.45,
+                                ),
+                          ),
+                        ],
+                      ),
+                    );
+
                     return Center(
                       child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 108,
-                              height: 108,
-                              decoration: const BoxDecoration(
-                                color: AppColors.lightPinkBlush,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                slide.icon,
-                                size: 52,
-                                color: AppColors.primaryMaroon,
-                              ),
-                            ),
-                            const SizedBox(height: 32),
-                            Text(
-                              slide.title,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.headlineMedium,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              slide.subtitle,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(
-                                    color: AppColors.mutedSlate,
-                                    height: 1.5,
-                                  ),
-                            ),
-                          ],
+                        padding: EdgeInsets.symmetric(
+                          vertical: compactVertical ? 8 : 16,
                         ),
+                        child: useWideSlide
+                            ? Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  heroBadge,
+                                  const SizedBox(width: 32),
+                                  Expanded(child: copyBlock),
+                                ],
+                              )
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  heroBadge,
+                                  SizedBox(height: compactVertical ? 16 : 28),
+                                  copyBlock,
+                                ],
+                              ),
                       ),
                     );
                   },
@@ -129,20 +180,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: () {
-                  if (_pageIndex < _slides.length - 1) {
-                    _controller.nextPage(
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOut,
-                    );
-                  } else {
-                    context.go(RouteNames.login);
-                  }
-                },
-                child: Text(
-                  _pageIndex < _slides.length - 1 ? 'Continue' : 'Get Started',
+              SizedBox(height: compactVertical ? 12 : 24),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: ElevatedButton(
+                  onPressed: () {
+                    if (_pageIndex < _slides.length - 1) {
+                      _controller.nextPage(
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOut,
+                      );
+                    } else {
+                      context.go(RouteNames.login);
+                    }
+                  },
+                  child: Text(
+                    _pageIndex < _slides.length - 1
+                        ? 'Continue'
+                        : 'Get Started',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ],

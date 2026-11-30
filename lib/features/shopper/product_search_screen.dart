@@ -1,17 +1,19 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../../models/discovery_product_card_model.dart';
 import '../../models/search_filter_state.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/discovery_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../util/formatters.dart';
+import '../../widgets/editorial_components.dart';
 import '../../widgets/product_image_view.dart';
 import '../../widgets/state_views.dart';
+import 'product_details_screen.dart';
 
 class ProductSearchScreen extends ConsumerStatefulWidget {
   const ProductSearchScreen({super.key});
@@ -23,6 +25,7 @@ class ProductSearchScreen extends ConsumerStatefulWidget {
 
 class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
   final _searchCtrl = TextEditingController();
+  String? _selectedProductId;
 
   @override
   void initState() {
@@ -65,10 +68,240 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     final resultsAsync = ref.watch(searchResultsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final savedIds = ref.watch(savedProductIdsProvider);
+    final info = ResponsiveInfo.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hPad = info.horizontalPadding;
+    final isUltra = info.isUltraCompact;
+
+    final activeCategoryName = categoriesAsync.maybeWhen(
+      data: (cats) {
+        for (final c in cats) {
+          if (c.id == filterState.categoryId) return c.name;
+        }
+        return 'Discover';
+      },
+      orElse: () => 'Discover',
+    );
+
+    final masterPane = Column(
+      children: [
+        // Editorial Search Pill + Dark Ink Filter Squircle (Screen 2 signature)
+        Padding(
+          padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (val) => ref
+                      .read(searchFilterProvider.notifier)
+                      .update((s) => s.copyWith(query: val)),
+                  decoration: InputDecoration(
+                    hintText: 'Search for brands, items...',
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: isDark
+                          ? const Color(0xFFF4F1F6)
+                          : AppColors.inkBlack,
+                    ),
+                    suffixIcon: filterState.query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              ref
+                                  .read(searchFilterProvider.notifier)
+                                  .update((s) => s.copyWith(query: ''));
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              EditorialSquircleButton(
+                icon: Icons.tune_rounded,
+                size: 48,
+                tooltip: filterState.onlyInStock
+                    ? 'Showing In Stock Only (tap for all)'
+                    : 'Filter: In Stock Only',
+                backgroundColor: filterState.onlyInStock
+                    ? AppColors.primaryMaroon
+                    : (isDark ? const Color(0xFF26232D) : AppColors.inkBlack),
+                iconColor: AppColors.pureWhite,
+                onTap: () => ref
+                    .read(searchFilterProvider.notifier)
+                    .update((s) => s.copyWith(onlyInStock: !s.onlyInStock)),
+              ),
+            ],
+          ),
+        ),
+
+        // Editorial Category Pill Strip (All | Categories...)
+        SizedBox(
+          height: 42 * info.textScaleBoost,
+          child: ListView(
+            padding: EdgeInsets.symmetric(horizontal: hPad),
+            scrollDirection: Axis.horizontal,
+            children: [
+              _CategoryFilterPill(
+                label: 'All',
+                selected: filterState.categoryId == null,
+                onTap: () => ref
+                    .read(searchFilterProvider.notifier)
+                    .update((s) => s.copyWith(clearCategory: true)),
+              ),
+              const SizedBox(width: 8),
+              ...categoriesAsync.maybeWhen(
+                data: (cats) => cats.map((cat) {
+                  final selected = filterState.categoryId == cat.id;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _CategoryFilterPill(
+                      label: cat.name,
+                      selected: selected,
+                      onTap: () =>
+                          ref.read(searchFilterProvider.notifier).update(
+                                (s) => s.copyWith(
+                                  categoryId: selected ? null : cat.id,
+                                  clearCategory: selected,
+                                ),
+                              ),
+                    ),
+                  );
+                }),
+                orElse: () => const <Widget>[],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Editorial 2-to-4 Column Product Grid
+        Expanded(
+          child: resultsAsync.when(
+            loading: () => const LoadingStateView(
+              message: 'Searching Marawi & MSU stores...',
+              showSkeletonGrid: true,
+            ),
+            error: (err, _) => ErrorStateView(
+              message: AppException.fromError(err).userMessage,
+              onRetry: () => ref.invalidate(searchResultsProvider),
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return ZeroSearchResultsView(
+                  query: filterState.query,
+                  suggestedKeywords: const [
+                    'Scientific Calculator',
+                    'Bond Paper',
+                    'Powerbank',
+                    'Ballpen',
+                  ],
+                  onSelectSuggestion: (kw) {
+                    _searchCtrl.text = kw;
+                    ref
+                        .read(searchFilterProvider.notifier)
+                        .update((s) => s.copyWith(query: kw));
+                  },
+                  onResetFilters: () {
+                    _searchCtrl.clear();
+                    ref.read(searchFilterProvider.notifier).state =
+                        const SearchFilterState();
+                  },
+                );
+              }
+
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = info.gridColumnsForWidth(
+                    constraints.maxWidth,
+                    maxColumns: info.useMasterDetail ? 2 : 4,
+                  );
+                  final spacing = info.gridSpacing;
+
+                  if (cols == 1) {
+                    return ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        hPad,
+                        4,
+                        hPad,
+                        info.bottomContentPadding,
+                      ),
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => SizedBox(height: spacing),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        final isSaved = savedIds.contains(item.productId);
+                        return _CompactSearchCard(
+                          item: item,
+                          isSaved: isSaved,
+                          onToggleSave: () =>
+                              _toggleSaved(savedIds, item.productId),
+                          onTap: () =>
+                              context.push('/shopper/product/${item.productId}'),
+                        );
+                      },
+                    );
+                  }
+
+                  final usableWidth = constraints.maxWidth - (hPad * 2);
+                  final cardWidth =
+                      (usableWidth - (spacing * (cols - 1))) / cols;
+                  final imageHeight = cardWidth * 0.75;
+                  final tileExtent = imageHeight + (86.0 * info.textScaleBoost);
+
+                  return GridView.builder(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      4,
+                      hPad,
+                      info.bottomContentPadding,
+                    ),
+                    itemCount: items.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: spacing,
+                      crossAxisSpacing: spacing,
+                      mainAxisExtent: tileExtent,
+                    ),
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final isSaved = savedIds.contains(item.productId);
+                      final isSelected = info.useMasterDetail &&
+                          _selectedProductId == item.productId;
+                      return EditorialProductCard(
+                        item: item,
+                        isSaved: isSaved,
+                        isSelected: isSelected,
+                        onToggleSave: () =>
+                            _toggleSaved(savedIds, item.productId),
+                        onTap: () {
+                          if (info.useMasterDetail) {
+                            setState(() => _selectedProductId = item.productId);
+                          } else {
+                            context.push('/shopper/product/${item.productId}');
+                          }
+                        },
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Search Products'),
+        centerTitle: !isUltra,
+        title: Text(
+          activeCategoryName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           if (filterState.query.isNotEmpty ||
               filterState.categoryId != null ||
@@ -81,162 +314,97 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
               },
               child: const Text('Reset'),
             ),
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(
+              child: EditorialSquircleButton(
+                icon: Icons.favorite_border_rounded,
+                badgeCount: savedIds.length,
+                size: 40,
+                tooltip: 'Saved Watchlist',
+                onTap: () => context.push('/shopper/saved'),
+              ),
+            ),
+          ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-            child: TextField(
-              controller: _searchCtrl,
-              onChanged: (val) => ref
-                  .read(searchFilterProvider.notifier)
-                  .update((s) => s.copyWith(query: val)),
-              decoration: InputDecoration(
-                hintText: 'Search product, brand, or model...',
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  color: AppColors.darkNavy,
-                ),
-                suffixIcon: filterState.query.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          ref
-                              .read(searchFilterProvider.notifier)
-                              .update((s) => s.copyWith(query: ''));
-                        },
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: info.useMasterDetail
+            ? ResponsiveMasterDetail(
+                master: masterPane,
+                detail: _selectedProductId != null
+                    ? ProductDetailsScreen(
+                        key: ValueKey(_selectedProductId),
+                        productId: _selectedProductId!,
+                        embedded: true,
                       )
                     : null,
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              scrollDirection: Axis.horizontal,
-              children: [
-                FilterChip(
-                  label: const Text('In Stock Only'),
-                  selected: filterState.onlyInStock,
-                  selectedColor: AppColors.primaryMaroon,
-                  backgroundColor: AppColors.lightGrey,
-                  checkmarkColor: AppColors.pureWhite,
-                  labelStyle: TextStyle(
-                    color: filterState.onlyInStock
-                        ? AppColors.pureWhite
-                        : AppColors.darkNavy,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                  shape: const StadiumBorder(),
-                  onSelected: (v) => ref
-                      .read(searchFilterProvider.notifier)
-                      .update((s) => s.copyWith(onlyInStock: v)),
+                emptyDetailPlaceholder: const MasterDetailPlaceholder(
+                  icon: Icons.shopping_bag_outlined,
+                  title: 'Select a product',
+                  subtitle:
+                      'Pick any product card on the left to inspect store availability and compare Marawi prices side-by-side.',
                 ),
-                const SizedBox(width: 8),
-                ...categoriesAsync.maybeWhen(
-                  data: (cats) => cats.map((cat) {
-                    final selected = filterState.categoryId == cat.id;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(cat.name),
-                        selected: selected,
-                        selectedColor: AppColors.primaryMaroon,
-                        backgroundColor: AppColors.lightPinkBlush,
-                        labelStyle: TextStyle(
-                          color: selected
-                              ? AppColors.pureWhite
-                              : AppColors.darkNavy,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12.5,
-                        ),
-                        shape: const StadiumBorder(),
-                        onSelected: (_) =>
-                            ref.read(searchFilterProvider.notifier).update(
-                                  (s) => s.copyWith(
-                                    categoryId: selected ? null : cat.id,
-                                    clearCategory: selected,
-                                  ),
-                                ),
-                      ),
-                    );
-                  }),
-                  orElse: () => const <Widget>[],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: resultsAsync.when(
-              loading: () => const LoadingStateView(
-                message: 'Searching Marawi & MSU stores...',
-              ),
-              error: (err, _) => ErrorStateView(
-                message: AppException.fromError(err).userMessage,
-                onRetry: () => ref.invalidate(searchResultsProvider),
-              ),
-              data: (items) {
-                if (items.isEmpty) {
-                  return ZeroSearchResultsView(
-                    query: filterState.query,
-                    suggestedKeywords: const [
-                      'Scientific Calculator',
-                      'Bond Paper',
-                      'Powerbank',
-                      'Ballpen',
-                    ],
-                    onSelectSuggestion: (kw) {
-                      _searchCtrl.text = kw;
-                      ref
-                          .read(searchFilterProvider.notifier)
-                          .update((s) => s.copyWith(query: kw));
-                    },
-                    onResetFilters: () {
-                      _searchCtrl.clear();
-                      ref.read(searchFilterProvider.notifier).state =
-                          const SearchFilterState();
-                    },
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 110),
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final item = items[index];
-                    final isSaved = savedIds.contains(item.productId);
-                    return _SearchResultTile(
-                      item: item,
-                      isSaved: isSaved,
-                      onToggleSave: () =>
-                          _toggleSaved(savedIds, item.productId),
-                      onTap: () =>
-                          context.push('/shopper/product/${item.productId}'),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+              )
+            : masterPane,
       ),
     );
   }
 }
 
-class _SearchResultTile extends StatelessWidget {
+class _CategoryFilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _CategoryFilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeBg = isDark ? AppColors.primaryMaroon : AppColors.inkBlack;
+    final inactiveBg = isDark ? const Color(0xFF26232D) : AppColors.softSurface;
+    final inactiveFg = isDark ? const Color(0xFFD6D1DF) : AppColors.inkBlack;
+
+    return Material(
+      color: selected ? activeBg : inactiveBg,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: selected ? AppColors.pureWhite : inactiveFg,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactSearchCard extends StatelessWidget {
   final DiscoveryProductCardModel item;
   final bool isSaved;
   final VoidCallback onToggleSave;
   final VoidCallback onTap;
 
-  const _SearchResultTile({
+  const _CompactSearchCard({
     required this.item,
     required this.isSaved,
     required this.onToggleSave,
@@ -245,94 +413,78 @@ class _SearchResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final priceText = item.lowestPrice != null
         ? Formatters.formatPhp(item.lowestPrice!)
         : 'Check stores';
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.pureWhite,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.lightGrey, width: 1.5),
-        ),
-        child: Row(
-          children: [
-            ProductImageView(
-              imageUrl: item.imageUrl,
-              productName: item.name,
-              categoryName: item.categoryName,
-              width: 72,
-              height: 72,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${item.brand} • ${item.categoryName}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+    return Material(
+      color: isDark ? const Color(0xFF1C1A21) : AppColors.softSurface,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 72,
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: ProductImageView(
+                    imageUrl: item.imageUrl,
+                    productName: item.name,
+                    categoryName: item.categoryName,
+                    width: 72,
+                    height: 72,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    item.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          priceText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              AppTheme.tabularPriceStyle.copyWith(fontSize: 16),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.lightPinkBlush,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${item.storeCount} store${item.storeCount == 1 ? '' : 's'}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.darkNavy,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontSize: 13.5,
                           ),
-                        ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      priceText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: isDark
+                            ? const Color(0xFFF4F1F6)
+                            : AppColors.inkBlack,
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              icon: Icon(
-                isSaved
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                color: AppColors.primaryMaroon,
+              IconButton(
+                onPressed: onToggleSave,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                icon: Icon(
+                  isSaved
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  size: 20,
+                  color: isSaved ? AppColors.primaryMaroon : AppColors.inkBlack,
+                ),
               ),
-              onPressed: onToggleSave,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../providers/app_providers.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -13,104 +13,189 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen>
-    with TickerProviderStateMixin {
-  late final AnimationController _storyController;
-  late final AnimationController _settleRadarController;
+    with SingleTickerProviderStateMixin {
+  static const Duration _totalDuration = Duration(milliseconds: 5000);
 
-  // Phase 1 (0.00 - 0.47 / ~3.4s): Standing character turns head side-to-side; lens tracks active eye
-  // Phase 2 (0.47 - 0.80 / ~2.4s): Character runs across to the right
-  // Phase 3 (0.72 - 0.96 / ~1.7s): MARKETFind logo falls & bounces into place
-  late final Animation<double> _headTurn;
-  late final Animation<double> _runProgress;
-  late final Animation<double> _characterOpacity;
-  late final Animation<double> _logoDropY;
-  late final Animation<double> _logoScale;
-  late final Animation<double> _logoOpacity;
+  // Exact MARKETFinder color branding tokens
+  static const Color _primaryMaroon = Color(0xFFA4133C);
+  static const Color _darkNavy = Color(0xFF1E2A3A);
+  static const Color _pureWhite = Color(0xFFFFFFFF);
+  static const Color _mutedSlate = Color(0xFF5A6577);
+
+  late final AnimationController _controller;
+
+  // 1. 0.00s – 0.50s (Pin-Tip Origin dot scale-in), 0.65s – 0.95s (fade-out)
+  late final Animation<double> _originScale;
+  late final Animation<double> _originFadeOut;
+
+  // 2. 0.38s – 2.80s (Continuous symmetric stroke fill), 0.45s – 1.15s (pin tip fill)
+  late final Animation<double> _strokeProgress;
+  late final Animation<double> _pinFillOpacity;
+
+  // 3. 2.80s – 4.10s (Center group lift + MARKETFinder spring pop-up)
+  late final Animation<double> _groupLiftY;
+  late final Animation<double> _brandScale;
+  late final Animation<double> _brandOffsetY;
+  late final Animation<double> _brandOpacity;
+
+  // 4. 3.95s – 5.00s (Bottom tagline slide-up & hold)
+  late final Animation<double> _taglineOpacity;
+  late final Animation<double> _taglineOffsetY;
+
+  // Pre-built exact SVG paths (viewBox="36 32 128 138")
+  late final Path _pinTipFillPath;
+  late final Path _rightStrokePath;
+  late final Path _leftStrokePath;
+
+  bool _navigated = false;
 
   @override
   void initState() {
     super.initState();
 
-    _storyController = AnimationController(
+    _pinTipFillPath = _buildPinTipFillPath();
+    _rightStrokePath = _buildRightStrokePath();
+    _leftStrokePath = _buildLeftStrokePath();
+
+    _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 7200),
+      duration: _totalDuration,
     );
 
-    _settleRadarController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    );
-
-    _headTurn = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween(begin: -1.0, end: 1.0)
-            .chain(CurveTween(curve: Curves.easeInOutSine)),
-        weight: 38,
-      ),
-      TweenSequenceItem(
-        tween: Tween(begin: 1.0, end: -1.0)
-            .chain(CurveTween(curve: Curves.easeInOutSine)),
-        weight: 37,
-      ),
-      TweenSequenceItem(
-        tween: Tween(begin: -1.0, end: 0.25)
-            .chain(CurveTween(curve: Curves.easeInOutSine)),
-        weight: 25,
-      ),
-    ]).animate(
+    // Phase 1: 0.00s–0.50s scale in, 0.65s–0.95s fade out
+    _originScale = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
-        parent: _storyController,
-        curve: const Interval(0.0, 0.47),
+        parent: _controller,
+        curve: const Interval(0.00, 0.10, curve: Curves.easeOutBack),
       ),
     );
-
-    _runProgress = Tween<double>(begin: 0.0, end: 1.0).animate(
+    _originFadeOut = Tween<double>(begin: 1.0, end: 0.0).animate(
       CurvedAnimation(
-        parent: _storyController,
-        curve: const Interval(0.47, 0.80, curve: Curves.easeInOutCubic),
+        parent: _controller,
+        curve: const Interval(0.13, 0.19, curve: Curves.easeOut),
       ),
     );
 
-    _characterOpacity = Tween<double>(begin: 1.0, end: 0.0).animate(
+    // Phase 2: 0.38s–2.80s continuous stroke draw, 0.45s–1.15s solid pin tip fill
+    _strokeProgress = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
-        parent: _storyController,
-        curve: const Interval(0.73, 0.82, curve: Curves.easeOut),
+        parent: _controller,
+        curve: const Interval(0.076, 0.56, curve: Curves.easeInOutCubic),
       ),
     );
-
-    _logoDropY = Tween<double>(begin: -210, end: 0).animate(
+    _pinFillOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
-        parent: _storyController,
-        curve: const Interval(0.72, 0.95, curve: Curves.bounceOut),
+        parent: _controller,
+        curve: const Interval(0.09, 0.23, curve: Curves.easeInOut),
       ),
     );
 
-    _logoScale = Tween<double>(begin: 0.84, end: 1.0).animate(
+    // Phase 3: 2.80s–4.10s group lift & MARKETFinder spring pop-up
+    _groupLiftY = Tween<double>(begin: 0.0, end: -8.0).animate(
       CurvedAnimation(
-        parent: _storyController,
-        curve: const Interval(0.72, 0.90, curve: Curves.easeOutBack),
+        parent: _controller,
+        curve: const Interval(0.56, 0.82, curve: Curves.easeOutCubic),
       ),
     );
-
-    _logoOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+    _brandScale = Tween<double>(begin: 0.84, end: 1.0).animate(
       CurvedAnimation(
-        parent: _storyController,
-        curve: const Interval(0.70, 0.80, curve: Curves.easeIn),
+        parent: _controller,
+        curve: const Interval(0.56, 0.82, curve: Curves.easeOutBack),
+      ),
+    );
+    _brandOffsetY = Tween<double>(begin: 14.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.56, 0.82, curve: Curves.easeOutBack),
+      ),
+    );
+    _brandOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.56, 0.72, curve: Curves.easeOut),
       ),
     );
 
-    _storyController.forward().whenComplete(() {
-      if (mounted) {
-        _settleRadarController.repeat();
+    // Phase 4: 3.95s–5.00s bottom tagline slide-up & hold
+    _taglineOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.79, 0.93, curve: Curves.easeOutCubic),
+      ),
+    );
+    _taglineOffsetY = Tween<double>(begin: 8.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.79, 0.93, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _navigateAfterSplash();
       }
     });
 
-    _navigateAfterSplash();
+    _controller.forward();
+  }
+
+  static Path _buildPinTipFillPath() {
+    // M 100 156 C 95 148, 91 141, 90 135 Q 100 143, 110 135 C 109 141, 105 148, 100 156 Z
+    return Path()
+      ..moveTo(100, 156)
+      ..cubicTo(95, 148, 91, 141, 90, 135)
+      ..quadraticBezierTo(100, 143, 110, 135)
+      ..cubicTo(109, 141, 105, 148, 100, 156)
+      ..close();
+  }
+
+  static Path _buildRightStrokePath() {
+    // M 100 155 C 93 145, 89 136, 89 128 C 89 120, 95 115, 100 111
+    // L 118 93 Q 122 89, 124 96 L 130 139 Q 131 143, 136 143
+    // L 142 143 Q 147 143, 146 138 L 139 74 Q 138 68, 131 68
+    // L 122 68 Q 118 68, 118 62 C 118 51, 110 43, 100 43
+    return Path()
+      ..moveTo(100, 155)
+      ..cubicTo(93, 145, 89, 136, 89, 128)
+      ..cubicTo(89, 120, 95, 115, 100, 111)
+      ..lineTo(118, 93)
+      ..quadraticBezierTo(122, 89, 124, 96)
+      ..lineTo(130, 139)
+      ..quadraticBezierTo(131, 143, 136, 143)
+      ..lineTo(142, 143)
+      ..quadraticBezierTo(147, 143, 146, 138)
+      ..lineTo(139, 74)
+      ..quadraticBezierTo(138, 68, 131, 68)
+      ..lineTo(122, 68)
+      ..quadraticBezierTo(118, 68, 118, 62)
+      ..cubicTo(118, 51, 110, 43, 100, 43);
+  }
+
+  static Path _buildLeftStrokePath() {
+    // M 100 155 C 107 145, 111 136, 111 128 C 111 120, 105 115, 100 111
+    // L 82 93 Q 78 89, 76 96 L 70 139 Q 69 143, 64 143
+    // L 58 143 Q 53 143, 54 138 L 61 74 Q 62 68, 69 68
+    // L 78 68 Q 82 68, 82 62 C 82 51, 90 43, 100 43
+    return Path()
+      ..moveTo(100, 155)
+      ..cubicTo(107, 145, 111, 136, 111, 128)
+      ..cubicTo(111, 120, 105, 115, 100, 111)
+      ..lineTo(82, 93)
+      ..quadraticBezierTo(78, 89, 76, 96)
+      ..lineTo(70, 139)
+      ..quadraticBezierTo(69, 143, 64, 143)
+      ..lineTo(58, 143)
+      ..quadraticBezierTo(53, 143, 54, 138)
+      ..lineTo(61, 74)
+      ..quadraticBezierTo(62, 68, 69, 68)
+      ..lineTo(78, 68)
+      ..quadraticBezierTo(82, 68, 82, 62)
+      ..cubicTo(82, 51, 90, 43, 100, 43);
   }
 
   Future<void> _navigateAfterSplash() async {
-    await Future.delayed(const Duration(milliseconds: 7800));
-    if (!mounted) return;
+    if (_navigated || !mounted) return;
+    _navigated = true;
 
     try {
       final client = ref.read(supabaseClientProvider);
@@ -137,8 +222,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       if (!mounted) return;
       if (role == 'merchant') {
         context.go('/merchant/dashboard');
-      } else if (role == 'admin') {
-        context.go('/admin/dashboard');
       } else {
         context.go('/shopper/home');
       }
@@ -149,451 +232,268 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   void dispose() {
-    _storyController.dispose();
-    _settleRadarController.dispose();
+    _controller.dispose();
     super.dispose();
-  }
-
-  Widget _buildSubtlePulse() {
-    return AnimatedBuilder(
-      animation: _settleRadarController,
-      builder: (_, __) {
-        if (!_settleRadarController.isAnimating) {
-          return const SizedBox.shrink();
-        }
-        final p = _settleRadarController.value;
-        final size = 82 + (p * 84);
-        final opacity = (1.0 - p).clamp(0.0, 1.0) * 0.24;
-        return Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: AppColors.primaryMaroon.withValues(alpha: opacity),
-              width: 2.2,
-            ),
-          ),
-        );
-      },
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? const Color(0xFF111014) : const Color(0xFFF7F7F9);
-    final primaryText = isDark ? const Color(0xFFF4F1F6) : AppColors.darkNavy;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
-      backgroundColor: bgColor,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final maxWidth = math.min(constraints.maxWidth, 440.0);
+      backgroundColor: _pureWhite,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isShort = constraints.maxHeight < 420;
+            final iconWidth = math.min(
+              constraints.maxWidth * 0.36,
+              isShort ? 92.0 : 128.0,
+            );
+            final iconHeight = iconWidth * (138.0 / 128.0);
+            final wordmarkFontSize = isShort ? 26.0 : 32.0;
 
-          return Center(
-            child: SizedBox(
-              width: maxWidth,
-              height: 360,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  // Final MARKETFind Logo that falls & bounces in
-                  AnimatedBuilder(
-                    animation: _storyController,
-                    builder: (_, child) {
-                      return Opacity(
-                        opacity: _logoOpacity.value,
-                        child: Transform.translate(
-                          offset: Offset(0, _logoDropY.value),
-                          child: Transform.scale(
-                            scale: _logoScale.value,
-                            child: child,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 164,
-                          height: 164,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              _buildSubtlePulse(),
-                              Container(
-                                width: 82,
-                                height: 82,
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryMaroon,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.primaryMaroon.withValues(
-                                        alpha: isDark ? 0.45 : 0.28,
+            return AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final originScale =
+                    reduceMotion ? 0.0 : _originScale.value.clamp(0.0, 1.3);
+                final originOpacity =
+                    reduceMotion ? 0.0 : _originFadeOut.value.clamp(0.0, 1.0);
+                final strokeProgress =
+                    reduceMotion ? 1.0 : _strokeProgress.value.clamp(0.0, 1.0);
+                final pinFillOpacity =
+                    reduceMotion ? 1.0 : _pinFillOpacity.value.clamp(0.0, 1.0);
+
+                final groupLiftY = reduceMotion ? -8.0 : _groupLiftY.value;
+                final brandScale = reduceMotion ? 1.0 : _brandScale.value;
+                final brandOffsetY = reduceMotion ? 0.0 : _brandOffsetY.value;
+                final brandOpacity =
+                    reduceMotion ? 1.0 : _brandOpacity.value.clamp(0.0, 1.0);
+
+                final taglineOpacity =
+                    reduceMotion ? 1.0 : _taglineOpacity.value.clamp(0.0, 1.0);
+                final taglineOffsetY =
+                    reduceMotion ? 0.0 : _taglineOffsetY.value;
+
+                return SizedBox.expand(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: Transform.translate(
+                            offset: Offset(0, groupLiftY),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: iconWidth,
+                                    height: iconHeight,
+                                    child: CustomPaint(
+                                      painter: _MarketFinderEmblemPainter(
+                                        pinTipFillPath: _pinTipFillPath,
+                                        rightStrokePath: _rightStrokePath,
+                                        leftStrokePath: _leftStrokePath,
+                                        primaryMaroon: _primaryMaroon,
+                                        originScale: originScale,
+                                        originOpacity: originOpacity,
+                                        strokeProgress: strokeProgress,
+                                        pinFillOpacity: pinFillOpacity,
                                       ),
-                                      blurRadius: 24,
-                                      offset: const Offset(0, 10),
                                     ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.location_on_rounded,
-                                  size: 42,
-                                  color: AppColors.pureWhite,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'MARKET',
-                              style: TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w900,
-                                color: primaryText,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                            const Text(
-                              'Find',
-                              style: TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.primaryMaroon,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Standing Explorer Character (Magnifying glass tracks active eye -> Runs -> Drops Logo)
-                  AnimatedBuilder(
-                    animation: _storyController,
-                    builder: (_, __) {
-                      final t = _storyController.value;
-                      final isRunning = t >= 0.47;
-
-                      const standX = 0.0;
-                      final runX = _runProgress.value * (maxWidth * 0.95);
-                      final posX = isRunning ? runX : standX;
-
-                      final stridePhase =
-                          isRunning ? _runProgress.value * math.pi * 14 : 0.0;
-
-                      final bobY =
-                          isRunning ? -(math.sin(stridePhase).abs()) * 14 : 0.0;
-
-                      final tilt = isRunning ? 0.12 : 0.0;
-
-                      return Opacity(
-                        opacity: _characterOpacity.value,
-                        child: Transform.translate(
-                          offset: Offset(posX, bobY + 12),
-                          child: Transform.rotate(
-                            angle: tilt,
-                            child: SizedBox(
-                              width: 264,
-                              height: 208,
-                              child: CustomPaint(
-                                painter: _ExplorerPainter(
-                                  isRunning: isRunning,
-                                  headTurn: isRunning ? 0.65 : _headTurn.value,
-                                  stridePhase: stridePhase,
-                                  isDark: isDark,
-                                ),
+                                  ),
+                                  SizedBox(height: isShort ? 10 : 16),
+                                  Opacity(
+                                    opacity: brandOpacity,
+                                    child: Transform.translate(
+                                      offset: Offset(0, brandOffsetY),
+                                      child: Transform.scale(
+                                        scale: brandScale,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: RichText(
+                                            maxLines: 1,
+                                            text: TextSpan(
+                                              style: TextStyle(
+                                                fontFamily: AppTheme.fontFamily,
+                                                fontSize: wordmarkFontSize,
+                                                letterSpacing:
+                                                    wordmarkFontSize * -0.03,
+                                                height: 1.1,
+                                              ),
+                                              children: const [
+                                                TextSpan(
+                                                  text: 'MARKET',
+                                                  style: TextStyle(
+                                                    fontFamily:
+                                                        AppTheme.fontFamily,
+                                                    color: _darkNavy,
+                                                    fontWeight: FontWeight.w900,
+                                                  ),
+                                                ),
+                                                TextSpan(
+                                                  text: 'Find',
+                                                  style: TextStyle(
+                                                    fontFamily:
+                                                        AppTheme.fontFamily,
+                                                    color: _primaryMaroon,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                      );
-                    },
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          24,
+                          0,
+                          24,
+                          isShort ? 14 : 28,
+                        ),
+                        child: Opacity(
+                          opacity: taglineOpacity,
+                          child: Transform.translate(
+                            offset: Offset(0, taglineOffsetY),
+                            child: Text(
+                              'Find stores. Connect directly.',
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: _mutedSlate,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          );
-        },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class _ExplorerPainter extends CustomPainter {
-  final bool isRunning;
-  final double headTurn;
-  final double stridePhase;
-  final bool isDark;
+class _MarketFinderEmblemPainter extends CustomPainter {
+  static const double _vbX = 36.0;
+  static const double _vbY = 32.0;
+  static const double _vbW = 128.0;
+  static const double _vbH = 138.0;
 
-  _ExplorerPainter({
-    required this.isRunning,
-    required this.headTurn,
-    required this.stridePhase,
-    required this.isDark,
+  final Path pinTipFillPath;
+  final Path rightStrokePath;
+  final Path leftStrokePath;
+  final Color primaryMaroon;
+  final double originScale;
+  final double originOpacity;
+  final double strokeProgress;
+  final double pinFillOpacity;
+
+  const _MarketFinderEmblemPainter({
+    required this.pinTipFillPath,
+    required this.rightStrokePath,
+    required this.leftStrokePath,
+    required this.primaryMaroon,
+    required this.originScale,
+    required this.originOpacity,
+    required this.strokeProgress,
+    required this.pinFillOpacity,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width * 0.46;
-    final cy = size.height * 0.56;
-
-    const maroon = AppColors.primaryMaroon;
-    const navy = Color(0xFF1F2437);
-    const skin = Color(0xFFF3C6A5);
-    const outline = Color(0xFF1A1822);
-
-    final legSwing = isRunning ? math.sin(stridePhase) * 0.78 : 0.0;
-
-    // Ground shadow
-    final shadowScale =
-        isRunning ? (1.0 - (math.sin(stridePhase).abs() * 0.22)) : 1.0;
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(cx, size.height - 14),
-        width: 82 * shadowScale,
-        height: 13 * shadowScale,
-      ),
-      Paint()..color = Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
-    );
-
-    // Dust puffs when running
-    if (isRunning) {
-      final puffPaint = Paint()..color = maroon.withValues(alpha: 0.24);
-      canvas.drawCircle(Offset(cx - 42, size.height - 22), 10, puffPaint);
-      canvas.drawCircle(Offset(cx - 62, size.height - 30), 6.5, puffPaint);
-    }
-
-    // Back leg
-    _drawLimb(
-      canvas,
-      start: Offset(cx - 7, cy + 20),
-      angle: -legSwing,
-      length: 30,
-      thickness: 11.5,
-      color: navy,
-      shoeColor: maroon,
-      hasShoe: true,
-    );
-
-    // Front leg
-    _drawLimb(
-      canvas,
-      start: Offset(cx + 7, cy + 20),
-      angle: legSwing,
-      length: 30,
-      thickness: 11.5,
-      color: navy,
-      shoeColor: maroon,
-      hasShoe: true,
-    );
-
-    // Hoodie torso
-    final torsoRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(cx, cy + 3), width: 44, height: 44),
-      const Radius.circular(18),
-    );
-    canvas.drawRRect(torsoRect, Paint()..color = maroon);
-    canvas.drawRRect(
-      torsoRect,
-      Paint()
-        ..color = outline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8,
-    );
-
-    // Backpack
-    final packRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(cx - 24, cy + 2), width: 17, height: 30),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(packRect, Paint()..color = navy);
-
-    // Back arm
-    _drawLimb(
-      canvas,
-      start: Offset(cx - 14, cy - 8),
-      angle: isRunning ? -legSwing * 0.8 : 0.22,
-      length: 23,
-      thickness: 9.5,
-      color: maroon,
-      shoeColor: skin,
-      hasShoe: true,
-    );
-
-    // Head turning side-to-side around neck pivot
-    final neckPivot = Offset(cx, cy - 17);
-    final headCenter = Offset(neckPivot.dx + (headTurn * 9.0), cy - 34);
-    final headScaleX = (1.0 - (headTurn.abs() * 0.14)).clamp(0.82, 1.0);
+    final scale = math.min(size.width / _vbW, size.height / _vbH);
+    final dx = (size.width - (_vbW * scale)) / 2.0;
+    final dy = (size.height - (_vbH * scale)) / 2.0;
 
     canvas.save();
-    canvas.translate(headCenter.dx, headCenter.dy);
-    canvas.scale(headScaleX, 1.0);
+    canvas.translate(dx, dy);
+    canvas.scale(scale, scale);
+    canvas.translate(-_vbX, -_vbY);
 
-    canvas.drawCircle(Offset.zero, 25, Paint()..color = skin);
-    canvas.drawCircle(
-      Offset.zero,
-      25,
-      Paint()
-        ..color = outline
+    // 1. Solid bottom pin tip fill (0.45s – 1.15s)
+    if (pinFillOpacity > 0.0) {
+      final fillPaint = Paint()
+        ..color = primaryMaroon.withValues(alpha: pinFillOpacity)
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true;
+      canvas.drawPath(pinTipFillPath, fillPaint);
+    }
+
+    // 2. Continuous symmetric vector strokes (0.38s – 2.80s)
+    if (strokeProgress > 0.0) {
+      final strokePaint = Paint()
+        ..color = primaryMaroon
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8,
-    );
+        ..strokeWidth = 6.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..isAntiAlias = true;
 
-    // Cap dome
-    final capRect = Rect.fromCircle(center: Offset.zero, radius: 25.8);
-    canvas.drawArc(
-      capRect,
-      math.pi * 0.95,
-      math.pi * 1.15,
-      true,
-      Paint()..color = navy,
-    );
+      _drawPartialPath(canvas, rightStrokePath, strokeProgress, strokePaint);
+      _drawPartialPath(canvas, leftStrokePath, strokeProgress, strokePaint);
+    }
 
-    // Cap visor shifting with head turn
-    final visorDir = headTurn >= 0 ? 1.0 : -1.0;
-    canvas.drawLine(
-      Offset(visorDir * 6, -13),
-      Offset(visorDir * 35, -8),
-      Paint()
-        ..color = maroon
-        ..strokeWidth = 6
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // Eyes looking side-to-side
-    final lookX = headTurn * 7.5;
-    for (final dx in [-7.5, 7.5]) {
+    // 3. Pin-tip origin dot (cx="100" cy="155" r="3.5")
+    if (originOpacity > 0.0 && originScale > 0.0) {
+      final dotPaint = Paint()
+        ..color = primaryMaroon.withValues(alpha: originOpacity)
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true;
       canvas.drawCircle(
-        Offset(dx + lookX, 2),
-        3.6,
-        Paint()..color = outline,
+        const Offset(100, 155),
+        3.5 * originScale,
+        dotPaint,
       );
     }
 
-    // Active eye position that the magnifying glass tracks directly
-    final activeEyeOffset = Offset(
-      (headTurn >= 0 ? 7.5 : -7.5) + lookX,
-      2,
-    );
-
     canvas.restore();
-
-    // Exact canvas position of the eye being peered through
-    final trackedEyeCenter = Offset(
-      headCenter.dx + (activeEyeOffset.dx * headScaleX),
-      headCenter.dy + activeEyeOffset.dy,
-    );
-
-    // Lens held right over the eye, tracking left/right as the head turns
-    final lensCenter = Offset(
-      trackedEyeCenter.dx + (headTurn * 4.0),
-      trackedEyeCenter.dy - 1.0,
-    );
-
-    // Hand reaching up to hold the magnifying glass near the eye
-    final handPos = Offset(
-      lensCenter.dx + (headTurn >= 0 ? 11.0 : -11.0),
-      lensCenter.dy + 19.0,
-    );
-
-    canvas.drawLine(
-      Offset(cx + 12, cy - 7),
-      handPos,
-      Paint()
-        ..color = maroon
-        ..strokeWidth = 9.5
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(handPos, 6.5, Paint()..color = skin);
-
-    // Magnifying glass handle connected to hand
-    canvas.drawLine(
-      handPos,
-      Offset(
-        lensCenter.dx + (headTurn >= 0 ? 7.0 : -7.0),
-        lensCenter.dy + 13.0,
-      ),
-      Paint()
-        ..color = navy
-        ..strokeWidth = 5.5
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // Lens glass over the eye
-    canvas.drawCircle(
-      lensCenter,
-      16.5,
-      Paint()..color = const Color(0xFFD9F2FF).withValues(alpha: 0.45),
-    );
-    canvas.drawCircle(
-      lensCenter,
-      16.5,
-      Paint()
-        ..color = maroon
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0,
-    );
-
-    // Subtle glass highlight arc
-    canvas.drawArc(
-      Rect.fromCircle(center: lensCenter, radius: 10.5),
-      -math.pi * 0.78,
-      math.pi * 0.42,
-      false,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
   }
 
-  void _drawLimb(
-    Canvas canvas, {
-    required Offset start,
-    required double angle,
-    required double length,
-    required double thickness,
-    required Color color,
-    required Color shoeColor,
-    required bool hasShoe,
-  }) {
-    final end = Offset(
-      start.dx + math.sin(angle) * length,
-      start.dy + math.cos(angle) * length,
-    );
-    canvas.drawLine(
-      start,
-      end,
-      Paint()
-        ..color = color
-        ..strokeWidth = thickness
-        ..strokeCap = StrokeCap.round,
-    );
-    if (hasShoe) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(end.dx + 4.5, end.dy + 3),
-          width: 18,
-          height: 9.5,
-        ),
-        Paint()..color = shoeColor,
-      );
+  void _drawPartialPath(
+    Canvas canvas,
+    Path path,
+    double progress,
+    Paint paint,
+  ) {
+    if (progress >= 1.0) {
+      canvas.drawPath(path, paint);
+      return;
+    }
+    for (final metric in path.computeMetrics()) {
+      final drawLen = metric.length * progress;
+      if (drawLen > 0.0) {
+        canvas.drawPath(metric.extractPath(0.0, drawLen), paint);
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ExplorerPainter oldDelegate) {
-    return oldDelegate.isRunning != isRunning ||
-        oldDelegate.headTurn != headTurn ||
-        oldDelegate.stridePhase != stridePhase ||
-        oldDelegate.isDark != isDark;
+  bool shouldRepaint(covariant _MarketFinderEmblemPainter oldDelegate) {
+    return oldDelegate.originScale != originScale ||
+        oldDelegate.originOpacity != originOpacity ||
+        oldDelegate.strokeProgress != strokeProgress ||
+        oldDelegate.pinFillOpacity != pinFillOpacity ||
+        oldDelegate.primaryMaroon != primaryMaroon;
   }
 }

@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/app_enums.dart';
 import '../../providers/app_providers.dart';
@@ -147,9 +148,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
       _bannerMessage = null;
     });
 
+    // Hold router auto-redirect if Supabase returns an immediate session
+    ref.read(isCompletingRegistrationProvider.notifier).state = true;
+
     try {
       final client = ref.read(supabaseClientProvider);
-      final email = _emailCtrl.text.trim();
+      final email = _emailCtrl.text.trim().toLowerCase();
       final fullName = _nameCtrl.text.trim();
       final phone = _phoneCtrl.text.trim();
 
@@ -163,9 +167,28 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
         },
       );
 
-      if (!mounted) return;
+      if (!mounted) {
+        ref.read(isCompletingRegistrationProvider.notifier).state = false;
+        return;
+      }
+
+      // Supabase returns empty identities for already-registered emails when confirmation is enabled
+      if (res.session == null &&
+          res.user != null &&
+          res.user!.identities != null &&
+          res.user!.identities!.isEmpty) {
+        ref.read(isCompletingRegistrationProvider.notifier).state = false;
+        setState(() {
+          _submitting = false;
+          _bannerIsError = true;
+          _bannerMessage =
+              'An account with this email already exists. Please sign in instead.';
+        });
+        return;
+      }
 
       if (res.session == null || res.user == null) {
+        ref.read(isCompletingRegistrationProvider.notifier).state = false;
         _startResendCooldown();
         setState(() {
           _submitting = false;
@@ -183,6 +206,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
 
       await _finalizeProfileAndNavigate(res.user!);
     } on AuthException catch (e) {
+      ref.read(isCompletingRegistrationProvider.notifier).state = false;
       if (!mounted) return;
       setState(() {
         _submitting = false;
@@ -190,6 +214,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
         _bannerMessage = e.message;
       });
     } catch (e) {
+      ref.read(isCompletingRegistrationProvider.notifier).state = false;
       if (!mounted) return;
       setState(() {
         _submitting = false;
@@ -220,7 +245,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
     try {
       final client = ref.read(supabaseClientProvider);
       final res = await client.auth.verifyOTP(
-        email: _emailCtrl.text.trim(),
+        email: _emailCtrl.text.trim().toLowerCase(),
         token: code,
         type: OtpType.signup,
       );
@@ -267,7 +292,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
     });
 
     try {
-      final email = _emailCtrl.text.trim();
+      final email = _emailCtrl.text.trim().toLowerCase();
       await ref.read(supabaseClientProvider).auth.resend(
             type: OtpType.signup,
             email: email,
@@ -299,31 +324,37 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
 
   Future<void> _finalizeProfileAndNavigate(User user) async {
     final client = ref.read(supabaseClientProvider);
-    final registeredEmail = _emailCtrl.text.trim();
+    final registeredEmail = _emailCtrl.text.trim().toLowerCase();
 
     try {
-      await client.from('profiles').upsert({
-        'id': user.id,
-        'full_name': _nameCtrl.text.trim(),
-        'email': registeredEmail,
-        'phone': _phoneCtrl.text.trim(),
-        'role': _selectedRole.name,
-        'status': 'active',
-      });
-
-      if (_selectedRole == UserRole.merchant) {
-        await client.from('merchants').upsert({
+      try {
+        await client.from('profiles').upsert({
           'id': user.id,
-          'user_id': user.id,
-          'business_name': '${_nameCtrl.text.trim()} Store',
-          'owner_full_name': _nameCtrl.text.trim(),
-          'contact_email': registeredEmail,
-          'contact_phone': _phoneCtrl.text.trim(),
+          'full_name': _nameCtrl.text.trim(),
+          'email': registeredEmail,
+          'phone': _phoneCtrl.text.trim(),
+          'role': _selectedRole.name,
+          'status': 'active',
         });
+      } catch (e) {
+        debugPrint('Profile upsert skipped: $e');
       }
 
-      // Sign out before unlocking router so user returns to Sign In cleanly
-      await client.auth.signOut();
+      if (_selectedRole == UserRole.merchant) {
+        try {
+          await client.from('merchants').upsert({
+            'id': user.id,
+            'user_id': user.id,
+            'business_name': '${_nameCtrl.text.trim()} Store',
+            'owner_full_name': _nameCtrl.text.trim(),
+            'contact_email': registeredEmail,
+            'contact_phone': _phoneCtrl.text.trim(),
+          });
+        } catch (e) {
+          debugPrint('Merchant upsert skipped: $e');
+        }
+      }
+
       ref.invalidate(currentProfileProvider);
     } finally {
       ref.read(isCompletingRegistrationProvider.notifier).state = false;
@@ -338,27 +369,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Account verified successfully! Please sign in.'),
+        content: Text('Account verified! Welcome to MARKETFind.'),
         backgroundColor: AppColors.inStockGreen,
         behavior: SnackBarBehavior.floating,
       ),
     );
 
-    await Future.delayed(const Duration(milliseconds: 1400));
+    await Future.delayed(const Duration(milliseconds: 900));
     if (!mounted) return;
 
-    context.go('/login', extra: {
-      'registered': true,
-      'email': registeredEmail,
-    });
+    if (_selectedRole == UserRole.merchant) {
+      context.go('/merchant/dashboard');
+    } else {
+      context.go('/shopper/home');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final pwdStrength = _computePasswordStrength(_passwordCtrl.text);
+    final info = ResponsiveInfo.of(context);
+    final isUltra = info.isUltraCompact;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FB),
+      resizeToAvoidBottomInset: true,
+      backgroundColor: AppColors.pureWhite,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -376,37 +411,42 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                 context.go('/login');
               }
             },
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+            icon: const Icon(Icons.arrow_back_rounded, size: 20),
             style: IconButton.styleFrom(
-              backgroundColor: AppColors.pureWhite,
+              backgroundColor: AppColors.softSurface,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
           ),
         ),
-        title: const MarketFindLogo(iconSize: 22),
+        title: MarketFindLogo(iconSize: isUltra ? 20 : 22),
         centerTitle: true,
       ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: BoxConstraints(maxWidth: info.maxFormWidth),
             child: FadeTransition(
               opacity: _fadeAnimation,
               child: SlideTransition(
                 position: _slideAnimation,
                 child: ListView(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    info.horizontalPadding,
+                    isUltra ? 8 : 12,
+                    info.horizontalPadding,
+                    isUltra ? 16 : 32,
+                  ),
                   children: [
                     _StepProgressHeader(currentStep: _currentStep),
-                    const SizedBox(height: 20),
+                    SizedBox(height: isUltra ? 12 : 20),
                     Container(
-                      padding: const EdgeInsets.all(24),
+                      padding: EdgeInsets.all(isUltra ? 16 : 24),
                       decoration: BoxDecoration(
                         color: AppColors.pureWhite,
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(isUltra ? 20 : 28),
                         boxShadow: [
                           BoxShadow(
                             color: AppColors.darkNavy.withValues(alpha: 0.06),
@@ -426,11 +466,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                     ),
                     if (_currentStep == 0) ...[
                       const SizedBox(height: 18),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        runSpacing: 4,
                         children: [
                           Text(
-                            'Already have an account? ',
+                            'Already have an account?',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodyMedium
@@ -440,11 +483,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                           ),
                           GestureDetector(
                             onTap: () => context.go('/login'),
-                            child: const Text(
-                              'Sign In',
-                              style: TextStyle(
-                                color: AppColors.primaryMaroon,
-                                fontWeight: FontWeight.w700,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                'Sign In',
+                                style: TextStyle(
+                                  color: AppColors.primaryMaroon,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
@@ -531,6 +577,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           TextFormField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            enableSuggestions: false,
             textInputAction: TextInputAction.next,
             validator: Validators.email,
             decoration: const InputDecoration(
@@ -554,6 +602,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           TextFormField(
             controller: _passwordCtrl,
             obscureText: _obscurePassword,
+            autocorrect: false,
+            enableSuggestions: false,
             onChanged: (_) => setState(() {}),
             validator: (v) => (v == null || v.length < 6)
                 ? 'Use at least 6 characters'
@@ -681,50 +731,56 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           const SizedBox(height: 16),
         ],
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: List.generate(6, (index) {
-            return SizedBox(
-              width: 44,
-              height: 56,
-              child: TextField(
-                controller: _otpCtrls[index],
-                focusNode: _otpNodes[index],
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.number,
-                maxLength: 1,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.darkNavy,
+            return Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: ResponsiveInfo.of(context).isUltraCompact ? 2 : 4,
                 ),
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  counterText: '',
-                  contentPadding: EdgeInsets.zero,
-                  filled: true,
-                  fillColor: AppColors.lightGrey,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(
-                      color: AppColors.primaryMaroon,
-                      width: 2,
+                child: SizedBox(
+                  height: ResponsiveInfo.of(context).isUltraCompact ? 48 : 56,
+                  child: TextField(
+                    controller: _otpCtrls[index],
+                    focusNode: _otpNodes[index],
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.number,
+                    maxLength: 1,
+                    style: TextStyle(
+                      fontSize:
+                          ResponsiveInfo.of(context).isUltraCompact ? 17 : 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.darkNavy,
                     ),
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      counterText: '',
+                      contentPadding: EdgeInsets.zero,
+                      filled: true,
+                      fillColor: AppColors.lightGrey,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(
+                          color: AppColors.primaryMaroon,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                    onChanged: (val) {
+                      if (val.isNotEmpty && index < 5) {
+                        _otpNodes[index + 1].requestFocus();
+                      } else if (val.isEmpty && index > 0) {
+                        _otpNodes[index - 1].requestFocus();
+                      }
+                      if (_fullOtpCode.length == 6 && !_submitting) {
+                        _verifyOtpCode();
+                      }
+                    },
                   ),
                 ),
-                onChanged: (val) {
-                  if (val.isNotEmpty && index < 5) {
-                    _otpNodes[index + 1].requestFocus();
-                  } else if (val.isEmpty && index > 0) {
-                    _otpNodes[index - 1].requestFocus();
-                  }
-                  if (_fullOtpCode.length == 6 && !_submitting) {
-                    _verifyOtpCode();
-                  }
-                },
               ),
             );
           }),
@@ -747,28 +803,38 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                     color: AppColors.pureWhite,
                   ),
                 )
-              : const Text('Verify & Activate Account'),
+              : const Text(
+                  'Verify & Activate Account',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
         ),
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          runSpacing: 4,
           children: [
             Text(
-              "Didn't receive the code? ",
+              "Didn't receive the code?",
               style: Theme.of(context).textTheme.bodySmall,
             ),
             GestureDetector(
               onTap: _resendSeconds == 0 ? _resendCode : null,
-              child: Text(
-                _resendSeconds > 0
-                    ? 'Resend in ${_resendSeconds}s'
-                    : 'Resend Code',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: _resendSeconds > 0
-                      ? AppColors.mutedSlate
-                      : AppColors.primaryMaroon,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  _resendSeconds > 0
+                      ? 'Resend in ${_resendSeconds}s'
+                      : 'Resend Code',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: _resendSeconds > 0
+                        ? AppColors.mutedSlate
+                        : AppColors.primaryMaroon,
+                  ),
                 ),
               ),
             ),
@@ -807,7 +873,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           ),
           const SizedBox(height: 6),
           Text(
-            'Redirecting you to Sign In...',
+            'Entering MARKETFind...',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: AppColors.mutedSlate,
                 ),
@@ -916,6 +982,8 @@ class _RoleSelectorCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 14,
@@ -925,6 +993,8 @@ class _RoleSelectorCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 11.5,
                 color: AppColors.mutedSlate,

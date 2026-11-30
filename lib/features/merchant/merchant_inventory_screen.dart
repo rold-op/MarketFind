@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../providers/app_providers.dart';
 import '../../util/formatters.dart';
@@ -293,9 +294,11 @@ class _MerchantInventoryScreenState
     return Scaffold(
       backgroundColor: bgColor,
       body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.primaryMaroon,
-          onRefresh: _loadSoldListings,
+        child: ResponsiveContentContainer(
+          maxWidth: 1080,
+          child: RefreshIndicator(
+            color: AppColors.primaryMaroon,
+            onRefresh: _loadSoldListings,
           child: _loading
               ? const Center(
                   child: CircularProgressIndicator(
@@ -579,6 +582,7 @@ class _MerchantInventoryScreenState
                           }),
                       ],
                     ),
+          ),
         ),
       ),
     );

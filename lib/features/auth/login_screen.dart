@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../providers/app_providers.dart';
 import '../../util/validators.dart';
@@ -93,7 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     try {
       final client = ref.read(supabaseClientProvider);
-      final email = _emailCtrl.text.trim();
+      final email = _emailCtrl.text.trim().toLowerCase();
 
       final res = await client.auth.signInWithPassword(
         email: email,
@@ -114,38 +115,48 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         return;
       }
 
-      final profileRow = await client
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
+      Map<String, dynamic>? profileRow;
+      try {
+        profileRow = await client
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle();
+      } catch (e) {
+        debugPrint('Profile role lookup failed during sign-in: $e');
+      }
 
-      final role = (profileRow?['role'] as String?) ??
-          (user.userMetadata?['role'] as String?) ??
-          'shopper';
+      final role = ((profileRow?['role'] as String?) ??
+              (user.userMetadata?['role'] as String?) ??
+              'shopper')
+          .trim()
+          .toLowerCase();
 
       ref.invalidate(currentProfileProvider);
       if (!mounted) return;
       setState(() => _loading = false);
 
-      if (role == 'admin') {
-        context.go('/admin/dashboard');
-      } else if (role == 'merchant') {
+      if (role == 'merchant') {
         context.go('/merchant/dashboard');
       } else {
         context.go('/shopper/home');
       }
     } on AuthException catch (e) {
       if (!mounted) return;
-      final unconfirmed =
-          e.message.toLowerCase().contains('email not confirmed');
+      final lowerMsg = e.message.toLowerCase();
+      final unconfirmed = e.code == 'email_not_confirmed' ||
+          lowerMsg.contains('email not confirmed');
+      final invalidCreds = e.code == 'invalid_credentials' ||
+          lowerMsg.contains('invalid login credentials');
       setState(() {
         _loading = false;
         _isError = true;
         _showResendVerification = unconfirmed;
         _statusMessage = unconfirmed
             ? 'Email not confirmed yet. Check your inbox to verify your account.'
-            : e.message;
+            : invalidCreds
+                ? 'Invalid email or password. Double-check your credentials, tap "Forgot Password?" to reset it, or create a new account.'
+                : e.message;
       });
     } catch (e) {
       if (!mounted) return;
@@ -158,7 +169,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Future<void> _resendConfirmation() async {
-    final email = _emailCtrl.text.trim();
+    final email = _emailCtrl.text.trim().toLowerCase();
     if (email.isEmpty) return;
 
     setState(() => _loading = true);
@@ -193,30 +204,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
+    final info = ResponsiveInfo.of(context);
+    final isUltra = info.isUltraCompact;
+    final cardPadding = isUltra ? 16.0 : 24.0;
+    final vPad = (isUltra || info.isShortViewport) ? 14.0 : 32.0;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FB),
+      resizeToAvoidBottomInset: true,
+      backgroundColor: AppColors.pureWhite,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: BoxConstraints(maxWidth: info.maxFormWidth),
             child: FadeTransition(
               opacity: _fadeAnimation,
               child: SlideTransition(
                 position: _slideAnimation,
                 child: ListView(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 32, 20, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    info.horizontalPadding,
+                    vPad,
+                    info.horizontalPadding,
+                    vPad,
+                  ),
                   children: [
-                    const Center(child: MarketFindLogo(iconSize: 30)),
-                    const SizedBox(height: 24),
+                    Center(
+                      child: MarketFindLogo(iconSize: isUltra ? 24 : 30),
+                    ),
+                    SizedBox(height: isUltra ? 14 : 24),
                     Container(
-                      padding: const EdgeInsets.all(24),
+                      padding: EdgeInsets.all(cardPadding),
                       decoration: BoxDecoration(
                         color: AppColors.pureWhite,
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(isUltra ? 20 : 28),
+                        border: Border.all(
+                          color: AppColors.hairlineBorder,
+                          width: 1,
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.darkNavy.withValues(alpha: 0.06),
+                            color: Colors.black.withValues(alpha: 0.04),
                             blurRadius: 24,
                             offset: const Offset(0, 10),
                           ),
@@ -298,6 +326,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             TextFormField(
                               controller: _emailCtrl,
                               keyboardType: TextInputType.emailAddress,
+                              autocorrect: false,
+                              enableSuggestions: false,
                               textInputAction: TextInputAction.next,
                               validator: Validators.email,
                               decoration: const InputDecoration(
@@ -310,6 +340,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             TextFormField(
                               controller: _passwordCtrl,
                               obscureText: _obscurePassword,
+                              autocorrect: false,
+                              enableSuggestions: false,
                               onFieldSubmitted: (_) => _signIn(),
                               validator: (v) => (v == null || v.isEmpty)
                                   ? 'Please enter your password'
@@ -363,11 +395,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       ),
                     ),
                     const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 4,
                       children: [
                         Text(
-                          "Don't have an account? ",
+                          "Don't have an account?",
                           style:
                               Theme.of(context).textTheme.bodyMedium?.copyWith(
                                     color: AppColors.mutedSlate,
@@ -375,11 +410,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         ),
                         GestureDetector(
                           onTap: () => context.go('/register'),
-                          child: const Text(
-                            'Create Account',
-                            style: TextStyle(
-                              color: AppColors.primaryMaroon,
-                              fontWeight: FontWeight.w700,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              'Create Account',
+                              style: TextStyle(
+                                color: AppColors.primaryMaroon,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),

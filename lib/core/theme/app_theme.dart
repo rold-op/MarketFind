@@ -1,18 +1,24 @@
-import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
 import 'app_colors.dart';
 
 class AppTheme {
   AppTheme._();
 
+  static const String fontFamily = 'Geist';
+
   static const TextStyle tabularPriceStyle = TextStyle(
+    fontFamily: fontFamily,
     fontFeatures: [FontFeature.tabularFigures()],
     fontWeight: FontWeight.w700,
     color: AppColors.primaryMaroon,
   );
 
   static ThemeData get lightTheme {
-    final baseText = GoogleFonts.interTextTheme();
+    final baseText = ThemeData.light().textTheme.apply(
+          fontFamily: fontFamily,
+          bodyColor: AppColors.darkNavy,
+          displayColor: AppColors.darkNavy,
+        );
 
     final colorScheme = ColorScheme.fromSeed(
       seedColor: AppColors.primaryMaroon,
@@ -27,49 +33,57 @@ class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: fontFamily,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.pureWhite,
       dividerColor: AppColors.lightGrey,
       textTheme: baseText.copyWith(
-        headlineMedium: GoogleFonts.plusJakartaSans(
+        headlineMedium: const TextStyle(
+          fontFamily: fontFamily,
           fontSize: 24,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.48,
           color: AppColors.darkNavy,
         ),
-        titleLarge: GoogleFonts.plusJakartaSans(
+        titleLarge: const TextStyle(
+          fontFamily: fontFamily,
           fontSize: 18,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.32,
           color: AppColors.darkNavy,
         ),
-        titleMedium: GoogleFonts.inter(
+        titleMedium: const TextStyle(
+          fontFamily: fontFamily,
           fontSize: 15,
           fontWeight: FontWeight.w600,
           color: AppColors.darkNavy,
         ),
-        bodyLarge: GoogleFonts.inter(
+        bodyLarge: const TextStyle(
+          fontFamily: fontFamily,
           fontSize: 15,
           height: 1.45,
           color: AppColors.darkNavy,
         ),
-        bodyMedium: GoogleFonts.inter(
+        bodyMedium: const TextStyle(
+          fontFamily: fontFamily,
           fontSize: 14,
           height: 1.4,
           color: AppColors.darkNavy,
         ),
-        bodySmall: GoogleFonts.inter(
+        bodySmall: const TextStyle(
+          fontFamily: fontFamily,
           fontSize: 12,
           color: AppColors.mutedSlate,
         ),
       ),
-      appBarTheme: AppBarTheme(
+      appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.pureWhite,
         foregroundColor: AppColors.darkNavy,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.plusJakartaSans(
+        titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 18,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.3,
@@ -77,36 +91,39 @@ class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.pureWhite,
+        color: AppColors.softSurface,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.lightGrey, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primaryMaroon,
+          backgroundColor: AppColors.inkBlack,
           foregroundColor: AppColors.pureWhite,
           elevation: 0,
-          minimumSize: const Size(double.infinity, 50),
-          shape: const StadiumBorder(),
-          textStyle: GoogleFonts.inter(
+          minimumSize: const Size(double.infinity, 52),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: fontFamily,
             fontSize: 15,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.darkNavy,
-          side: const BorderSide(color: AppColors.darkNavy, width: 1.2),
-          minimumSize: const Size(0, 46),
+          foregroundColor: AppColors.inkBlack,
+          side: const BorderSide(color: AppColors.hairlineBorder, width: 1.2),
+          minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: GoogleFonts.inter(
+          textStyle: const TextStyle(
+            fontFamily: fontFamily,
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -114,29 +131,40 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.primaryMaroon,
-          textStyle: GoogleFonts.inter(
-            fontWeight: FontWeight.w700,
+          foregroundColor: AppColors.mutedSlate,
+          textStyle: const TextStyle(
+            fontFamily: fontFamily,
+            fontWeight: FontWeight.w600,
             fontSize: 13,
           ),
         ),
       ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.pureWhite,
+        surfaceTintColor: Colors.transparent,
+        constraints: BoxConstraints(maxWidth: 540),
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: AppColors.pureWhite,
+        surfaceTintColor: Colors.transparent,
+        constraints: BoxConstraints(maxWidth: 520),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.lightGrey,
+        fillColor: AppColors.softSurface,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           borderSide:
-              const BorderSide(color: AppColors.primaryMaroon, width: 1.6),
+              const BorderSide(color: AppColors.inkBlack, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           borderSide:
               const BorderSide(color: AppColors.outOfStockRed, width: 1.4),
         ),

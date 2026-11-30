@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/app_enums.dart';
@@ -168,8 +169,13 @@ class _StoreItemView {
 
 class StoreDetailsScreen extends ConsumerStatefulWidget {
   final String storeId;
+  final bool embedded;
 
-  const StoreDetailsScreen({super.key, required this.storeId});
+  const StoreDetailsScreen({
+    super.key,
+    required this.storeId,
+    this.embedded = false,
+  });
 
   @override
   ConsumerState<StoreDetailsScreen> createState() => _StoreDetailsScreenState();
@@ -258,42 +264,51 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
         ref.watch(_storeWithProductsProvider(widget.storeId));
     final shopperCoords = ref.watch(selectedLocationProvider);
 
+    final info = ResponsiveInfo.of(context);
+    final hPad = info.horizontalPadding;
+
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: !widget.embedded,
         title: const Text('Store Details & GPS'),
       ),
-      body: storeDetailAsync.when(
-        loading: () => const LoadingStateView(
-            message: 'Loading store info & inventory...'),
-        error: (err, _) => ErrorStateView(
-          message: AppException.fromError(err).userMessage,
-          onRetry: () =>
-              ref.invalidate(_storeWithProductsProvider(widget.storeId)),
-        ),
-        data: (bundle) {
-          final store = bundle.store;
-          final filteredItems = _filterItems(bundle.items);
-          final availableCount =
-              bundle.items.where((item) => item.isAvailable).length;
+      body: SafeArea(
+        top: false,
+        child: ResponsiveContentContainer(
+          maxWidth: 1200,
+          child: storeDetailAsync.when(
+            loading: () => const LoadingStateView(
+                message: 'Loading store info & inventory...'),
+            error: (err, _) => ErrorStateView(
+              message: AppException.fromError(err).userMessage,
+              onRetry: () =>
+                  ref.invalidate(_storeWithProductsProvider(widget.storeId)),
+            ),
+            data: (bundle) {
+              final store = bundle.store;
+              final filteredItems = _filterItems(bundle.items);
+              final availableCount =
+                  bundle.items.where((item) => item.isAvailable).length;
 
-          final distMeters = Geolocator.distanceBetween(
-            shopperCoords.latitude,
-            shopperCoords.longitude,
-            store.latitude,
-            store.longitude,
-          );
-          final distLabel = distMeters < 1000
-              ? '${distMeters.round()} m away'
-              : '${(distMeters / 1000).toStringAsFixed(2)} km away';
+              final distMeters = Geolocator.distanceBetween(
+                shopperCoords.latitude,
+                shopperCoords.longitude,
+                store.latitude,
+                store.longitude,
+              );
+              final distLabel = distMeters < 1000
+                  ? '${distMeters.round()} m away'
+                  : '${(distMeters / 1000).toStringAsFixed(2)} km away';
 
-          return RefreshIndicator(
-            color: AppColors.primaryMaroon,
-            onRefresh: () async {
-              ref.invalidate(_storeWithProductsProvider(widget.storeId));
-              await ref.read(_storeWithProductsProvider(widget.storeId).future);
-            },
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+              return RefreshIndicator(
+                color: AppColors.primaryMaroon,
+                onRefresh: () async {
+                  ref.invalidate(_storeWithProductsProvider(widget.storeId));
+                  await ref
+                      .read(_storeWithProductsProvider(widget.storeId).future);
+                },
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 40),
               children: [
                 _StoreHeaderCard(
                   store: store,
@@ -392,6 +407,8 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
             ),
           );
         },
+          ),
+        ),
       ),
     );
   }

@@ -1,18 +1,23 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AppColors {
   AppColors._();
 
   // Official MARKETFind Brand Colors
   static const Color primaryMaroon = Color(0xFFA4133C);
-  static const Color darkNavy = Color(0xFF1E2A3A);
+  static const Color darkNavy = Color(0xFF18181B);
+  static const Color inkBlack = Color(0xFF18181B);
   static const Color lightPinkBlush = Color(0xFFF6D6DE);
   static const Color pureWhite = Color(0xFFFFFFFF);
-  static const Color lightGrey = Color(0xFFF2F2F2);
+  static const Color lightGrey = Color(0xFFF3F3F5);
+  static const Color softSurface = Color(0xFFF4F4F6);
+  static const Color warmStone = Color(0xFFF3EDE7);
+  static const Color heroBlushStart = Color(0xFFFCEDF0);
+  static const Color heroBlushEnd = Color(0xFFF5D8E0);
 
   // Neutral UI Colors
-  static const Color mutedSlate = Color(0xFF5A6577);
-  static const Color hairlineBorder = Color(0xFFE5E7EB);
+  static const Color mutedSlate = Color(0xFF6B7280);
+  static const Color hairlineBorder = Color(0xFFE8E8EC);
 
   // Semantic Availability & UI State Colors
   static const Color inStockGreen = Color(0xFF15803D);

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/supabase_config.dart';
 import 'core/theme/app_theme.dart';
@@ -37,6 +37,7 @@ ThemeData _buildDarkTheme() {
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: AppTheme.fontFamily,
     brightness: Brightness.dark,
     scaffoldBackgroundColor: const Color(0xFF111014), // Deep warm obsidian
     colorScheme: darkColorScheme,
@@ -51,10 +52,12 @@ ThemeData _buildDarkTheme() {
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Color(0xFF1C1A21),
       surfaceTintColor: Colors.transparent,
+      constraints: BoxConstraints(maxWidth: 540),
     ),
     dialogTheme: const DialogThemeData(
       backgroundColor: Color(0xFF1C1A21),
       surfaceTintColor: Colors.transparent,
+      constraints: BoxConstraints(maxWidth: 520),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

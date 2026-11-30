@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shimmer/shimmer.dart';
+import '../core/responsive/responsive_layout.dart';
 import '../core/theme/app_colors.dart';
 
 /// 1. EMPTY STATE: Guides user before data exists
@@ -21,38 +22,46 @@ class EmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final info = ResponsiveInfo.of(context);
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: const BoxDecoration(
-                color: AppColors.lightPinkBlush,
-                shape: BoxShape.circle,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(info.isUltraCompact ? 16 : 28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: info.isUltraCompact ? 56 : 72,
+                height: info.isUltraCompact ? 56 : 72,
+                decoration: const BoxDecoration(
+                  color: AppColors.lightPinkBlush,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  size: info.isUltraCompact ? 28 : 34,
+                  color: AppColors.primaryMaroon,
+                ),
               ),
-              child: Icon(icon, size: 34, color: AppColors.primaryMaroon),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            if (action != null) ...[
-              const SizedBox(height: 18),
-              action!,
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (action != null) ...[
+                const SizedBox(height: 18),
+                action!,
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -144,27 +153,35 @@ class _LoadingStateViewState extends State<LoadingStateView> {
             ),
           ),
         if (widget.showSkeletonGrid)
-          Shimmer.fromColors(
-            baseColor: AppColors.lightGrey,
-            highlightColor: AppColors.pureWhite,
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              itemCount: 4,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.74,
-              ),
-              itemBuilder: (_, __) => Container(
-                decoration: BoxDecoration(
-                  color: AppColors.lightGrey,
-                  borderRadius: BorderRadius.circular(20),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final info = ResponsiveInfo.fromConstraints(constraints, context);
+              final cols = info.gridColumnsForWidth(constraints.maxWidth);
+              return Shimmer.fromColors(
+                baseColor: AppColors.lightGrey,
+                highlightColor: AppColors.pureWhite,
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: info.horizontalPadding,
+                  ),
+                  itemCount: cols * 2,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: info.gridSpacing,
+                    crossAxisSpacing: info.gridSpacing,
+                    childAspectRatio: cols == 1 ? 1.45 : 0.74,
+                  ),
+                  itemBuilder: (_, __) => Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.lightGrey,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           )
         else
           Padding(

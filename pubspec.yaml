@@ -37,6 +37,7 @@ dependencies:
   latlong2: ^0.10.1
   http: ^1.6.0
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -46,3 +47,20 @@ flutter:
   uses-material-design: true
   assets:
     - .env
+    - assets/images/app_logo.png
+    - assets/images/app_icon.png
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist-400.ttf
+          weight: 400
+        - asset: assets/fonts/Geist-500.ttf
+          weight: 500
+        - asset: assets/fonts/Geist-600.ttf
+          weight: 600
+        - asset: assets/fonts/Geist-700.ttf
+          weight: 700
+        - asset: assets/fonts/Geist-800.ttf
+          weight: 800
+        - asset: assets/fonts/Geist-900.ttf
+          weight: 900
