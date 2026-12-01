@@ -4,9 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
+import '../../l10n/locale_controller.dart';
 import '../../providers/app_providers.dart';
 import '../../util/validators.dart';
+import '../../widgets/app_loader.dart';
 import '../../widgets/marketfind_logo.dart';
+import '../../widgets/app_icon.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -333,7 +336,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               decoration: const InputDecoration(
                                 labelText: 'Email Address',
                                 hintText: 'you@domain.com',
-                                prefixIcon: Icon(Icons.mail_outline_rounded),
+                                prefixIcon: AppIcon(AppIconGlyph.mail),
                               ),
                             ),
                             const SizedBox(height: 14),
@@ -349,12 +352,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               decoration: InputDecoration(
                                 labelText: 'Password',
                                 prefixIcon:
-                                    const Icon(Icons.lock_outline_rounded),
+                                    const AppIcon(AppIconGlyph.lock),
                                 suffixIcon: IconButton(
-                                  icon: Icon(
+                                  icon: AppIcon(
                                     _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
+                                        ? AppIconGlyph.visibility
+                                        : AppIconGlyph.visibilityOff,
                                   ),
                                   onPressed: () => setState(
                                     () => _obscurePassword = !_obscurePassword,
@@ -367,7 +370,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               child: TextButton(
                                 onPressed: () =>
                                     context.push('/forgot-password'),
-                                child: const Text('Forgot Password?'),
+                                child: Text(
+                                  ref
+                                      .watch(appStringsProvider)
+                                      .get('forgot_password'),
+                                ),
                               ),
                             ),
                             const SizedBox(height: 6),
@@ -380,15 +387,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 ),
                               ),
                               child: _loading
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                        color: AppColors.pureWhite,
-                                      ),
+                                  ? const AppLoader(
+                                      size: 24,
+                                      color: AppColors.pureWhite,
                                     )
-                                  : const Text('Sign In'),
+                                  : Text(
+                                      ref.watch(appStringsProvider).get('sign_in'),
+                                    ),
                             ),
                           ],
                         ),

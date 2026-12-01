@@ -1,14 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../l10n/locale_controller.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/discovery_providers.dart';
+import '../../widgets/animated_section_switcher.dart';
 import '../../widgets/marketfind_logo.dart';
 import '../../widgets/state_views.dart';
 import 'nearby_stores_screen.dart';
 import 'product_search_screen.dart';
 import 'shopper_home_screen.dart';
 import 'shopper_profile_screen.dart';
+import '../../widgets/app_icon.dart';
 
 class ShopperShellScreen extends ConsumerStatefulWidget {
   const ShopperShellScreen({super.key});
@@ -25,29 +28,6 @@ class _ShopperShellScreenState extends ConsumerState<ShopperShellScreen> {
     ShopperProfileScreen(),
   ];
 
-  static const List<AdaptiveNavDestination> _destinations = [
-    AdaptiveNavDestination(
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
-      label: 'Home',
-    ),
-    AdaptiveNavDestination(
-      icon: Icons.search_rounded,
-      activeIcon: Icons.search_rounded,
-      label: 'Search',
-    ),
-    AdaptiveNavDestination(
-      icon: Icons.storefront_outlined,
-      activeIcon: Icons.storefront_rounded,
-      label: 'Stores',
-    ),
-    AdaptiveNavDestination(
-      icon: Icons.person_outline_rounded,
-      activeIcon: Icons.person_rounded,
-      label: 'Account',
-    ),
-  ];
-
   int _tabIndex = 0;
 
   void _selectTab(int index) {
@@ -58,7 +38,30 @@ class _ShopperShellScreenState extends ConsumerState<ShopperShellScreen> {
   @override
   Widget build(BuildContext context) {
     final isOnline = ref.watch(isOnlineProvider).valueOrNull ?? true;
+    final strings = ref.watch(appStringsProvider);
     final info = ResponsiveInfo.of(context);
+    final destinations = [
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.home,
+        activeIcon: AppIconGlyph.homeActive,
+        label: strings.home,
+      ),
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.search,
+        activeIcon: AppIconGlyph.search,
+        label: strings.search,
+      ),
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.shop,
+        activeIcon: AppIconGlyph.shopWindow,
+        label: strings.get('stores'),
+      ),
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.person,
+        activeIcon: AppIconGlyph.personActive,
+        label: strings.get('account'),
+      ),
+    ];
 
     return PopScope(
       canPop: _tabIndex == 0,
@@ -70,7 +73,7 @@ class _ShopperShellScreenState extends ConsumerState<ShopperShellScreen> {
       child: ResponsiveAdaptiveScaffold(
         selectedIndex: _tabIndex,
         onDestinationSelected: _selectTab,
-        destinations: _destinations,
+        destinations: destinations,
         useFloatingPillBottomBar: true,
         extendBodyOnCompact: true,
         brandHeader: info.usePersistentDrawer || info.width >= 960
@@ -88,7 +91,7 @@ class _ShopperShellScreenState extends ConsumerState<ShopperShellScreen> {
                 ),
               )
             : null,
-        body: IndexedStack(index: _tabIndex, children: _pages),
+        body: AnimatedSectionStack(index: _tabIndex, children: _pages),
       ),
     );
   }

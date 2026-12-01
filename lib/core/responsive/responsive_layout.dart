@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import '../theme/app_colors.dart';
+import '../../widgets/app_icon.dart';
 
 /// Material Design 3 Window Size Classes mapped to logical width (dp).
 enum WindowSizeClass {
@@ -260,8 +261,8 @@ class ResponsiveContentContainer extends StatelessWidget {
 /// Navigation destination descriptor shared across Bottom Nav, NavigationRail,
 /// and persistent Navigation Drawer.
 class AdaptiveNavDestination {
-  final IconData icon;
-  final IconData activeIcon;
+  final AppIconGlyph icon;
+  final AppIconGlyph activeIcon;
   final String label;
 
   const AdaptiveNavDestination({
@@ -384,8 +385,8 @@ class ResponsiveAdaptiveScaffold extends StatelessWidget {
                   destinations: destinations
                       .map(
                         (d) => NavigationRailDestination(
-                          icon: Icon(d.icon),
-                          selectedIcon: Icon(d.activeIcon),
+                          icon: AppIcon(d.icon),
+                          selectedIcon: AppIcon(d.activeIcon),
                           label: Text(
                             d.label,
                             maxLines: 1,
@@ -429,8 +430,8 @@ class ResponsiveAdaptiveScaffold extends StatelessWidget {
               destinations: destinations
                   .map(
                     (d) => NavigationDestination(
-                      icon: Icon(d.icon),
-                      selectedIcon: Icon(
+                      icon: AppIcon(d.icon),
+                      selectedIcon: AppIcon(
                         d.activeIcon,
                         color: isDark
                             ? const Color(0xFFFFB3C1)
@@ -512,7 +513,7 @@ class _PersistentNavigationSidebar extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            Icon(
+                            AppIcon(
                               selected ? item.activeIcon : item.icon,
                               size: 22,
                               color: selected ? activeFg : inactiveFg,
@@ -661,7 +662,7 @@ class _CompactPillBottomBar extends StatelessWidget {
                                             : null,
                                         borderRadius: BorderRadius.circular(18),
                                       ),
-                                      child: Icon(
+                                      child: AppIcon(
                                         selected ? item.activeIcon : item.icon,
                                         size: 21,
                                         color: selected
@@ -728,7 +729,7 @@ class ResponsiveMasterDetail extends StatelessWidget {
 
 /// Empty right-hand pane shown in tablet Master-Detail layouts before selection.
 class MasterDetailPlaceholder extends StatelessWidget {
-  final IconData icon;
+  final AppIconGlyph icon;
   final String title;
   final String subtitle;
 
@@ -759,7 +760,7 @@ class MasterDetailPlaceholder extends StatelessWidget {
                       : AppColors.lightPinkBlush,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: AppIcon(
                   icon,
                   size: 32,
                   color: isDark

@@ -211,6 +211,110 @@ class ProductSearchRepository {
         }
       }
 
+      // Direct store_products fallback when RPC returns no listings
+      if (listings.isEmpty) {
+        try {
+          final fallbackRows = await _client
+              .from('store_products')
+              .select('''
+                id, store_id, price, stock_quantity, availability,
+                merchant_note, updated_at,
+                stores(
+                  id, name, logo_url, address_line, barangay, city,
+                  landmark, operating_hours, contact_number, latitude, longitude
+                )
+              ''')
+              .eq('product_id', trimmedProductId)
+              .eq('is_active', true);
+
+          for (final raw in fallbackRows) {
+            final row = _asMap(raw);
+            final store = _asMap(row['stores']);
+            if (store.isEmpty) continue;
+            listings.add(
+              StoreProductListing.fromComparisonJson({
+                'store_product_id': row['id'],
+                'store_id': row['store_id'] ?? store['id'],
+                'store_name': store['name'],
+                'logo_url': store['logo_url'],
+                'address_line': store['address_line'],
+                'barangay': store['barangay'],
+                'city': store['city'],
+                'landmark': store['landmark'],
+                'operating_hours': store['operating_hours'],
+                'contact_number': store['contact_number'],
+                'latitude': store['latitude'],
+                'longitude': store['longitude'],
+                'price': row['price'],
+                'stock_quantity': row['stock_quantity'],
+                'availability': row['availability'],
+                'merchant_note': row['merchant_note'],
+                'last_updated_at': row['updated_at'],
+              }),
+            );
+          }
+          listings.sort((a, b) => a.price.compareTo(b.price));
+        } catch (_) {
+          // Non-fatal fallback
+        }
+      }
+
+      // Enrich listings with store profile media, full address, and operating hours
+      final storeIds = listings
+          .map((l) => l.storeId.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+
+      if (storeIds.isNotEmpty) {
+        try {
+          final storeRows = await _client
+              .from('stores')
+              .select(
+                'id, logo_url, address_line, barangay, city, landmark, operating_hours, contact_number, latitude, longitude',
+              )
+              .inFilter('id', storeIds);
+
+          final storeById = <String, Map<String, dynamic>>{};
+          for (final raw in storeRows) {
+            final map = _asMap(raw);
+            final id = _readStringId(map, const ['id']);
+            if (id.isNotEmpty) storeById[id] = map;
+          }
+
+          for (var i = 0; i < listings.length; i++) {
+            final current = listings[i];
+            final meta = storeById[current.storeId];
+            if (meta == null) continue;
+
+            final metaLat = _readNullableDouble(meta, 'latitude');
+            final metaLng = _readNullableDouble(meta, 'longitude');
+            listings[i] = current.copyWith(
+              storeLogoUrl:
+                  current.storeLogoUrl ?? _readNullableText(meta, 'logo_url'),
+              addressLine:
+                  current.addressLine ?? _readNullableText(meta, 'address_line'),
+              barangay: current.barangay.trim().isNotEmpty
+                  ? current.barangay
+                  : _readNonEmpty(meta, 'barangay', ''),
+              city: current.city ?? _readNullableText(meta, 'city'),
+              landmark: current.landmark ?? _readNullableText(meta, 'landmark'),
+              operatingHours: current.operatingHours ??
+                  _readNullableText(meta, 'operating_hours'),
+              contactNumber: current.contactNumber.trim().isNotEmpty
+                  ? current.contactNumber
+                  : _readNonEmpty(meta, 'contact_number', ''),
+              latitude:
+                  current.latitude != 0 ? current.latitude : (metaLat ?? 0.0),
+              longitude:
+                  current.longitude != 0 ? current.longitude : (metaLng ?? 0.0),
+            );
+          }
+        } catch (_) {
+          // Preserve base listings if store metadata enrichment fails
+        }
+      }
+
       bool isFav = false;
       final uid = _client.auth.currentUser?.id;
       if (uid != null && uid.trim().isNotEmpty) {

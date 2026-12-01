@@ -4,10 +4,14 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shimmer/shimmer.dart';
 import '../core/responsive/responsive_layout.dart';
 import '../core/theme/app_colors.dart';
+import '../l10n/app_strings.dart';
+import 'app_icon.dart';
+import 'app_loader.dart';
+import 'app_snack_bar.dart';
 
 /// 1. EMPTY STATE: Guides user before data exists
 class EmptyStateView extends StatelessWidget {
-  final IconData icon;
+  final AppIconGlyph icon;
   final String title;
   final String subtitle;
   final Widget? action;
@@ -38,7 +42,7 @@ class EmptyStateView extends StatelessWidget {
                   color: AppColors.lightPinkBlush,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: AppIcon(
                   icon,
                   size: info.isUltraCompact ? 28 : 34,
                   color: AppColors.primaryMaroon,
@@ -71,12 +75,12 @@ class EmptyStateView extends StatelessWidget {
 /// 2 & 5. LOADING STATE + SLOW NETWORK INDICATOR:
 /// Perceived speed via skeleton shimmer + incremental slow-network progress
 class LoadingStateView extends StatefulWidget {
-  final String message;
+  final String? message;
   final bool showSkeletonGrid;
 
   const LoadingStateView({
     super.key,
-    this.message = 'Loading MARKETFind...',
+    this.message,
     this.showSkeletonGrid = false,
   });
 
@@ -107,28 +111,24 @@ class _LoadingStateViewState extends State<LoadingStateView> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (_isSlowNetwork)
-          Container(
-            margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.lightPinkBlush,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    return LayoutBuilder(
+      builder: (context, outerConstraints) {
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_isSlowNetwork)
+              Container(
+                margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.lightPinkBlush,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
                   children: [
-                    const Icon(
-                      Icons.network_check_rounded,
-                      size: 16,
-                      color: AppColors.primaryMaroon,
-                    ),
-                    const SizedBox(width: 8),
+                    const AppLoader(size: 24),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         'Connection is slower than usual — still fetching live Marawi store data...',
@@ -140,66 +140,66 @@ class _LoadingStateViewState extends State<LoadingStateView> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: const LinearProgressIndicator(
-                    minHeight: 4,
-                    color: AppColors.primaryMaroon,
-                    backgroundColor: AppColors.pureWhite,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (widget.showSkeletonGrid)
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final info = ResponsiveInfo.fromConstraints(constraints, context);
-              final cols = info.gridColumnsForWidth(constraints.maxWidth);
-              return Shimmer.fromColors(
-                baseColor: AppColors.lightGrey,
-                highlightColor: AppColors.pureWhite,
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: info.horizontalPadding,
-                  ),
-                  itemCount: cols * 2,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
-                    mainAxisSpacing: info.gridSpacing,
-                    crossAxisSpacing: info.gridSpacing,
-                    childAspectRatio: cols == 1 ? 1.45 : 0.74,
-                  ),
-                  itemBuilder: (_, __) => Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.lightGrey,
-                      borderRadius: BorderRadius.circular(20),
+              ),
+            if (widget.showSkeletonGrid)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final info =
+                      ResponsiveInfo.fromConstraints(constraints, context);
+                  final cols = info.gridColumnsForWidth(constraints.maxWidth);
+                  return Shimmer.fromColors(
+                    baseColor: AppColors.lightGrey,
+                    highlightColor: AppColors.pureWhite,
+                    child: GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: info.horizontalPadding,
+                      ),
+                      itemCount: cols * 2,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: info.gridSpacing,
+                        crossAxisSpacing: info.gridSpacing,
+                        childAspectRatio: cols == 1 ? 1.45 : 0.74,
+                      ),
+                      itemBuilder: (_, __) => Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.lightGrey,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      ),
                     ),
-                  ),
+                  );
+                },
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: AppLoader(
+                  size: 60,
+                  message: widget.message ?? AppStrings.of(context).loading,
                 ),
-              );
-            },
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(color: AppColors.primaryMaroon),
-                const SizedBox(height: 14),
-                Text(
-                  widget.message,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
+              ),
+          ],
+        );
+
+        if (outerConstraints.hasBoundedHeight) {
+          return SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: outerConstraints.maxHeight,
+              ),
+              child: widget.showSkeletonGrid
+                  ? content
+                  : Center(child: content),
             ),
-          ),
-      ],
+          );
+        }
+
+        return content;
+      },
     );
   }
 }
@@ -218,7 +218,7 @@ class ErrorStateView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return EmptyStateView(
-      icon: Icons.error_outline_rounded,
+      icon: AppIconGlyph.errorCircle,
       title: 'Unable to Load Data',
       subtitle: message,
       action: onRetry != null
@@ -227,8 +227,8 @@ class ErrorStateView extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size(180, 44),
               ),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Try Again'),
+              icon: const AppIcon(AppIconGlyph.refresh, size: 18),
+              label: Text(AppStrings.of(context).get('try_again')),
             )
           : null,
     );
@@ -248,8 +248,8 @@ class OfflineBanner extends StatelessWidget {
       color: AppColors.darkNavy,
       child: Row(
         children: [
-          const Icon(
-            Icons.wifi_off_rounded,
+          const AppIcon(
+            AppIconGlyph.wifiOff,
             color: AppColors.lightPinkBlush,
             size: 18,
           ),
@@ -311,8 +311,8 @@ class ZeroSearchResultsView extends StatelessWidget {
               color: AppColors.lightPinkBlush,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.search_off_rounded,
+            child: const AppIcon(
+              AppIconGlyph.searchOff,
               size: 34,
               color: AppColors.primaryMaroon,
             ),
@@ -355,7 +355,7 @@ class ZeroSearchResultsView extends StatelessWidget {
           const SizedBox(height: 20),
           OutlinedButton.icon(
             onPressed: onResetFilters,
-            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            icon: const AppIcon(AppIconGlyph.restart, size: 18),
             label: const Text('Reset All Filters'),
           ),
         ],
@@ -382,10 +382,9 @@ class PermissionDeniedView extends StatelessWidget {
       await Geolocator.openAppSettings();
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to open device settings automatically.'),
-        ),
+      AppSnackBar.error(
+        context,
+        'Unable to open device settings automatically.',
       );
     }
   }
@@ -410,8 +409,8 @@ class PermissionDeniedView extends StatelessWidget {
               color: AppColors.lightPinkBlush,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.location_off_rounded,
+            child: const AppIcon(
+              AppIconGlyph.locationOff,
               color: AppColors.primaryMaroon,
               size: 28,
             ),
@@ -431,7 +430,7 @@ class PermissionDeniedView extends StatelessWidget {
           const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: () => _openSettingsSafely(context),
-            icon: const Icon(Icons.settings_outlined, size: 18),
+            icon: const AppIcon(AppIconGlyph.settings, size: 18),
             label: const Text('Open Device Settings'),
           ),
           const SizedBox(height: 8),
@@ -472,8 +471,8 @@ class SessionExpiredBanner extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.lock_clock_rounded,
+              const AppIcon(
+                AppIconGlyph.lockClock,
                 color: AppColors.primaryMaroon,
               ),
               const SizedBox(width: 10),
@@ -539,8 +538,8 @@ class SuccessStateCard extends StatelessWidget {
               color: AppColors.lightPinkBlush,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.check_circle_rounded,
+            child: const AppIcon(
+              AppIconGlyph.checkCircleSolid,
               color: AppColors.primaryMaroon,
               size: 36,
             ),

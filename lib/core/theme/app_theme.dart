@@ -149,6 +149,21 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         constraints: BoxConstraints(maxWidth: 520),
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.inkBlack,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        contentTextStyle: const TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.15,
+          color: AppColors.pureWhite,
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.softSurface,

@@ -15,6 +15,9 @@ import '../../util/formatters.dart';
 import '../../widgets/availability_badge.dart';
 import '../../widgets/product_image_view.dart';
 import '../../widgets/state_views.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_pull_to_refresh.dart';
+import '../../widgets/app_snack_bar.dart';
 
 class PriceComparisonScreen extends ConsumerStatefulWidget {
   final String productId;
@@ -47,11 +50,9 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
     if (!launched) {
       await Clipboard.setData(ClipboardData(text: uri.toString()));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('GPS link copied for $storeName ($lat, $lng)'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      AppSnackBar.info(
+        context,
+        'GPS link copied for $storeName ($lat, $lng)',
       );
     }
   }
@@ -64,6 +65,8 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Side-by-Side Comparison')),
       body: bundleAsync.when(
+        skipLoadingOnRefresh: true,
+        skipLoadingOnReload: true,
         loading: () => const LoadingStateView(
           message: 'Comparing prices across Marawi stores...',
         ),
@@ -118,65 +121,87 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
 
           return SafeArea(
             top: false,
-            child: ResponsiveContentContainer(
-              maxWidth: 1100,
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 40),
+            child: AppPullToRefresh(
+              onRefresh: () async {
+                try {
+                  final _ = await ref
+                      .refresh(productDetailProvider(widget.productId).future);
+                } catch (_) {}
+              },
+              child: ResponsiveContentContainer(
+                maxWidth: 1100,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 40),
             children: [
-              // Product Summary Banner
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.pureWhite,
+              // Product Summary Banner (taps through to unified Product Details)
+              Material(
+                color: AppColors.pureWhite,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.lightGrey, width: 1.5),
-                ),
-                child: Row(
-                  children: [
-                    ProductImageView(
-                      imageUrl: product.primaryImageUrl,
-                      productName: product.name,
-                      width: 68,
-                      height: 68,
-                      borderRadius: BorderRadius.circular(14),
+                  onTap: () =>
+                      context.push('/shopper/product/${widget.productId}'),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.lightGrey, width: 1.5),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            product.brand.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primaryMaroon,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            product.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          if (maxSavings > 0) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              'Max Savings: ${Formatters.formatPhp(maxSavings)}',
-                              style: const TextStyle(
-                                color: AppColors.inStockGreen,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.5,
+                    child: Row(
+                      children: [
+                        ProductImageView(
+                          imageUrl: product.primaryImageUrl,
+                          productName: product.name,
+                          width: 68,
+                          height: 68,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                product.brand.toUpperCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primaryMaroon,
+                                ),
                               ),
-                            ),
-                          ],
-                        ],
-                      ),
+                              const SizedBox(height: 2),
+                              Text(
+                                product.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              if (maxSavings > 0) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Max Savings: ${Formatters.formatPhp(maxSavings)}',
+                                  style: const TextStyle(
+                                    color: AppColors.inStockGreen,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const AppIcon(
+                          AppIconGlyph.chevronRight,
+                          size: 18,
+                          color: AppColors.mutedSlate,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -237,7 +262,7 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
 
               if (offers.isEmpty)
                 const EmptyStateView(
-                  icon: Icons.compare_arrows_rounded,
+                  icon: AppIconGlyph.compareArrows,
                   title: 'No Store Offers Yet',
                   subtitle: 'No merchants have listed prices for this item.',
                 )
@@ -362,8 +387,8 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
                                     lng: l.longitude,
                                     storeName: l.storeName,
                                   ),
-                                  icon: const Icon(
-                                    Icons.near_me_rounded,
+                                  icon: const AppIcon(
+                                    AppIconGlyph.nearMe,
                                     size: 16,
                                   ),
                                   label: const Text('GPS Map'),
@@ -379,6 +404,7 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
             ],
           ),
         ),
+      ),
       );
     },
       ),

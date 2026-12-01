@@ -244,14 +244,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('MerchantShell switches NavigationBar -> Rail -> Sidebar',
+    testWidgets('MerchantShell switches Bottom -> Rail -> Persistent Sidebar',
         (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(360, 800),
         child: const MerchantShellScreen(),
       );
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
       expect(tester.takeException(), isNull);
 
       await _pumpAtViewport(
@@ -267,7 +267,10 @@ void main() {
         size: const Size(1440, 900),
         child: const MerchantShellScreen(),
       );
-      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.text('Dashboard'), findsWidgets);
+      expect(find.text('Inventory'), findsWidgets);
+      expect(find.text('Profile'), findsWidgets);
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.text('Dashboard'), findsOneWidget);
       expect(find.text('Inventory'), findsOneWidget);

@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,86 +6,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
+import '../../l10n/app_strings.dart';
+import '../../l10n/locale_controller.dart';
 import '../../providers/app_providers.dart';
 import '../../util/auth_dialogs.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_pull_to_refresh.dart';
+import '../../widgets/app_snack_bar.dart';
+import '../../widgets/app_icon.dart';
 
-String _tr(String lang, String key) {
-  const dict = {
-    'en': {
-      'profile': 'Profile',
-      'verified_shopper': 'Verified Shopper',
-      'edit_profile': 'Edit Profile',
-      'language': 'Language',
-      'appearance': 'Appearance',
-      'change_password': 'Change Password',
-      'sign_out': 'Sign Out',
-      'light': 'Light',
-      'dark': 'Dark',
-      'system': 'System',
-      'select_language': 'Select Language',
-      'select_appearance': 'Select Appearance',
-      'full_name': 'Full Name',
-      'mobile_number': 'Mobile Number',
-      'location': 'Location / Area',
-      'save_changes': 'Save Changes',
-      'camera': 'Take Photo (Camera)',
-      'gallery': 'Choose from Gallery',
-      'current_password': 'Current Password',
-      'new_password': 'New Password',
-      'confirm_password': 'Confirm New Password',
-      'verify_and_update': 'Verify & Update Password',
-    },
-    'fil': {
-      'profile': 'Profile',
-      'verified_shopper': 'Beripikadong Mamimili',
-      'edit_profile': 'I-edit ang Profile',
-      'language': 'Wika',
-      'appearance': 'Tema ng App',
-      'change_password': 'Palitan ang Password',
-      'sign_out': 'Mag-sign Out',
-      'light': 'Maliwanag',
-      'dark': 'Madilim',
-      'system': 'Sistema',
-      'select_language': 'Pumili ng Wika',
-      'select_appearance': 'Pumili ng Tema',
-      'full_name': 'Buong Pangalan',
-      'mobile_number': 'Numero ng Cellphone',
-      'location': 'Lokasyon / Lugar',
-      'save_changes': 'I-save ang Pagbabago',
-      'camera': 'Kumuha ng Larawan (Camera)',
-      'gallery': 'Pumili sa Gallery',
-      'current_password': 'Kasalukuyang Password',
-      'new_password': 'Bagong Password',
-      'confirm_password': 'Kumpirmahin ang Bagong Password',
-      'verify_and_update': 'I-verify at Palitan ang Password',
-    },
-    'ceb': {
-      'profile': 'Profile',
-      'verified_shopper': 'Beripikadong Mamalitay',
-      'edit_profile': 'I-edit ang Profile',
-      'language': 'Pinulongan',
-      'appearance': 'Tema sa App',
-      'change_password': 'Ilisi ang Password',
-      'sign_out': 'Mag-sign Out',
-      'light': 'Hayag',
-      'dark': 'Ngitngit',
-      'system': 'Sistema',
-      'select_language': 'Pilia ang Pinulongan',
-      'select_appearance': 'Pilia ang Tema',
-      'full_name': 'Tibuok Ngalan',
-      'mobile_number': 'Numero sa Selpon',
-      'location': 'Lokasyon / Lugar',
-      'save_changes': 'I-save ang Kausaban',
-      'camera': 'Pagkuha og Hulagway (Camera)',
-      'gallery': 'Pilia sa Gallery',
-      'current_password': 'Kasamtangang Password',
-      'new_password': 'Bag-ong Password',
-      'confirm_password': 'Kumpirmaha ang Bag-ong Password',
-      'verify_and_update': 'I-verify ug Ilisi ang Password',
-    },
-  };
-  return dict[lang]?[key] ?? dict['en']![key]!;
-}
+String _tr(String lang, String key) => AppStrings.tr(lang, key);
 
 class ShopperProfileScreen extends ConsumerStatefulWidget {
   const ShopperProfileScreen({super.key});
@@ -96,16 +26,8 @@ class ShopperProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
-  String _languageDisplayName(String code) {
-    switch (code) {
-      case 'fil':
-        return 'Filipino';
-      case 'ceb':
-        return 'Cebuano';
-      default:
-        return 'English';
-    }
-  }
+  String _languageDisplayName(String code) =>
+      AppStrings.languageDisplayName(code);
 
   String _themeDisplayName(ThemeMode mode, String lang) {
     switch (mode) {
@@ -130,13 +52,7 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
 
     if (updated == true && mounted) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile updated!'),
-          backgroundColor: AppColors.inStockGreen,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      AppSnackBar.success(context, 'Profile updated!');
     }
   }
 
@@ -151,23 +67,15 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
     );
 
     if (updated == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password verified and updated successfully!'),
-          backgroundColor: AppColors.inStockGreen,
-          behavior: SnackBarBehavior.floating,
-        ),
+      AppSnackBar.success(
+        context,
+        'Password verified and updated successfully!',
       );
     }
   }
 
   void _openLanguagePicker(String currentLang) {
-    const options = [
-      ('en', 'English'),
-      ('fil', 'Filipino'),
-      ('ceb', 'Cebuano'),
-    ];
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -182,18 +90,30 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
-            ...options.map(
+            ...AppStrings.supportedLanguages.map(
               (item) => ListTile(
-                title: Text(item.$2),
-                trailing: item.$1 == currentLang
-                    ? const Icon(
-                        Icons.check_circle_rounded,
+                title: Text(
+                  item.label,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  item.nativeSubtitle,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.mutedSlate,
+                  ),
+                ),
+                trailing: item.code == currentLang
+                    ? const AppIcon(
+                        AppIconGlyph.checkCircleSolid,
                         color: AppColors.primaryMaroon,
                       )
                     : null,
-                onTap: () {
-                  ref.read(appLanguageProvider.notifier).state = item.$1;
-                  Navigator.of(ctx).pop();
+                onTap: () async {
+                  await ref
+                      .read(localeControllerProvider.notifier)
+                      .setLocale(item.code);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
                 },
               ),
             ),
@@ -206,12 +126,12 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
 
   void _openAppearancePicker(ThemeMode currentMode, String lang) {
     final options = [
-      (ThemeMode.light, _tr(lang, 'light'), Icons.light_mode_outlined),
-      (ThemeMode.dark, _tr(lang, 'dark'), Icons.dark_mode_outlined),
+      (ThemeMode.light, _tr(lang, 'light'), AppIconGlyph.lightMode),
+      (ThemeMode.dark, _tr(lang, 'dark'), AppIconGlyph.darkMode),
       (
         ThemeMode.system,
         _tr(lang, 'system'),
-        Icons.settings_brightness_outlined
+        AppIconGlyph.systemTheme
       ),
     ];
     showModalBottomSheet(
@@ -231,11 +151,11 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
             const SizedBox(height: 8),
             ...options.map(
               (item) => ListTile(
-                leading: Icon(item.$3),
+                leading: AppIcon(item.$3),
                 title: Text(item.$2),
                 trailing: item.$1 == currentMode
-                    ? const Icon(
-                        Icons.check_circle_rounded,
+                    ? const AppIcon(
+                        AppIconGlyph.checkCircleSolid,
                         color: AppColors.primaryMaroon,
                       )
                     : null,
@@ -300,10 +220,19 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
             ),
           ),
           SafeArea(
-            child: ResponsiveContentContainer(
-              maxWidth: 760,
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(
+            child: AppPullToRefresh(
+              onRefresh: () async {
+                try {
+                  await ref.read(supabaseClientProvider).auth.getUser();
+                } catch (_) {}
+                ref.invalidate(currentProfileProvider);
+                if (mounted) setState(() {});
+              },
+              child: ResponsiveContentContainer(
+                maxWidth: 760,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
                   ResponsiveInfo.of(context).horizontalPadding,
                   14,
                   ResponsiveInfo.of(context).horizontalPadding,
@@ -396,8 +325,8 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                               style: TextStyle(color: AppColors.mutedSlate),
                             ),
                           ),
-                          const Icon(
-                            Icons.location_on_rounded,
+                          const AppIcon(
+                            AppIconGlyph.locationPinSolid,
                             size: 14,
                             color: AppColors.primaryMaroon,
                           ),
@@ -421,7 +350,7 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                         onPressed: user == null
                             ? null
                             : () => _openEditProfileSheet(user, lang),
-                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        icon: const AppIcon(AppIconGlyph.edit, size: 16),
                         label: Text(
                           _tr(lang, 'edit_profile'),
                           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -448,14 +377,14 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                   isDark: isDark,
                   items: [
                     _SettingsTile(
-                      icon: Icons.translate_rounded,
+                      icon: AppIconGlyph.translate,
                       title: _tr(lang, 'language'),
                       trailingText: _languageDisplayName(lang),
                       textColor: primaryText,
                       onTap: () => _openLanguagePicker(lang),
                     ),
                     _SettingsTile(
-                      icon: Icons.palette_outlined,
+                      icon: AppIconGlyph.palette,
                       title: _tr(lang, 'appearance'),
                       trailingText: _themeDisplayName(themeMode, lang),
                       textColor: primaryText,
@@ -471,7 +400,7 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                   isDark: isDark,
                   items: [
                     _SettingsTile(
-                      icon: Icons.lock_outline_rounded,
+                      icon: AppIconGlyph.lock,
                       title: _tr(lang, 'change_password'),
                       textColor: primaryText,
                       onTap: user == null
@@ -479,7 +408,7 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                           : () => _openChangePasswordSheet(user, lang),
                     ),
                     _SettingsTile(
-                      icon: Icons.logout_rounded,
+                      icon: AppIconGlyph.logout,
                       title: _tr(lang, 'sign_out'),
                       textColor: primaryText,
                       isDestructive: true,
@@ -488,6 +417,7 @@ class _ShopperProfileScreenState extends ConsumerState<ShopperProfileScreen> {
                   ],
                 ),
               ],
+            ),
             ),
             ),
           ),
@@ -515,7 +445,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneCtrl;
-  late final TextEditingController _locationCtrl;
+  late final TextEditingController _provinceCtrl;
+  late final TextEditingController _cityCtrl;
+  late final TextEditingController _barangayCtrl;
+  late final TextEditingController _zipCodeCtrl;
 
   String? _currentAvatarUrl;
   Uint8List? _pickedBytes;
@@ -533,9 +466,44 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
     _phoneCtrl = TextEditingController(
       text: (meta['phone'] as String?) ?? '',
     );
-    _locationCtrl = TextEditingController(
-      text: (meta['location'] as String?) ?? 'Marawi City, PH',
-    );
+
+    var province = (meta['province'] as String?)?.trim() ?? '';
+    var city = (meta['city'] as String?)?.trim() ?? '';
+    var barangay = (meta['barangay'] as String?)?.trim() ?? '';
+    var zipCode = (meta['zip_code'] as String?)?.trim() ?? '';
+
+    // Backward-compatible prefill from legacy single-string 'location'
+    if (province.isEmpty && city.isEmpty && barangay.isEmpty && zipCode.isEmpty) {
+      final legacy = (meta['location'] as String?)?.trim() ?? '';
+      if (legacy.isNotEmpty && legacy.toLowerCase() != 'marawi city, ph') {
+        final zipMatch = RegExp(r'\b(\d{4})\b').firstMatch(legacy);
+        if (zipMatch != null) {
+          zipCode = zipMatch.group(1) ?? '';
+        }
+        final withoutZip =
+            legacy.replaceAll(RegExp(r'\b\d{4}\b'), '').trim();
+        final parts = withoutZip
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty && e.toUpperCase() != 'PH')
+            .toList();
+        if (parts.length >= 3) {
+          barangay = parts[0];
+          city = parts[1];
+          province = parts[2];
+        } else if (parts.length == 2) {
+          barangay = parts[0];
+          city = parts[1];
+        } else if (parts.length == 1) {
+          city = parts[0];
+        }
+      }
+    }
+
+    _provinceCtrl = TextEditingController(text: province);
+    _cityCtrl = TextEditingController(text: city);
+    _barangayCtrl = TextEditingController(text: barangay);
+    _zipCodeCtrl = TextEditingController(text: zipCode);
     _currentAvatarUrl = meta['avatar_url'] as String?;
   }
 
@@ -543,8 +511,27 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
-    _locationCtrl.dispose();
+    _provinceCtrl.dispose();
+    _cityCtrl.dispose();
+    _barangayCtrl.dispose();
+    _zipCodeCtrl.dispose();
     super.dispose();
+  }
+
+  String _composeFormattedLocation({
+    required String barangay,
+    required String city,
+    required String province,
+    required String zipCode,
+  }) {
+    final parts = <String>[
+      if (barangay.isNotEmpty) barangay,
+      if (city.isNotEmpty) city,
+      if (province.isNotEmpty) province,
+    ];
+    final joined = parts.join(', ');
+    if (joined.isEmpty) return zipCode;
+    return zipCode.isNotEmpty ? '$joined $zipCode' : joined;
   }
 
   String _mimeTypeForExtension(String ext) {
@@ -572,16 +559,16 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
           children: [
             const SizedBox(height: 12),
             ListTile(
-              leading: const Icon(
-                Icons.camera_alt_outlined,
+              leading: const AppIcon(
+                AppIconGlyph.camera,
                 color: AppColors.primaryMaroon,
               ),
               title: Text(_tr(widget.lang, 'camera')),
               onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
             ),
             ListTile(
-              leading: const Icon(
-                Icons.photo_library_outlined,
+              leading: const AppIcon(
+                AppIconGlyph.photoLibrary,
                 color: AppColors.primaryMaroon,
               ),
               title: Text(_tr(widget.lang, 'gallery')),
@@ -665,7 +652,16 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 
       final newName = _nameCtrl.text.trim();
       final newPhone = _phoneCtrl.text.trim();
-      final newLocation = _locationCtrl.text.trim();
+      final newProvince = _provinceCtrl.text.trim();
+      final newCity = _cityCtrl.text.trim();
+      final newBarangay = _barangayCtrl.text.trim();
+      final newZipCode = _zipCodeCtrl.text.trim();
+      final newLocation = _composeFormattedLocation(
+        barangay: newBarangay,
+        city: newCity,
+        province: newProvince,
+        zipCode: newZipCode,
+      );
 
       await client.auth.updateUser(
         UserAttributes(
@@ -673,6 +669,10 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
             ...meta,
             'full_name': newName,
             'phone': newPhone,
+            'province': newProvince,
+            'city': newCity,
+            'barangay': newBarangay,
+            'zip_code': newZipCode,
             'location': newLocation,
             if (avatarUrl != null) 'avatar_url': avatarUrl,
           },
@@ -773,8 +773,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                         child: (_pickedBytes == null &&
                                 (_currentAvatarUrl == null ||
                                     _currentAvatarUrl!.isEmpty))
-                            ? const Icon(
-                                Icons.person_rounded,
+                            ? const AppIcon(
+                                AppIconGlyph.personActive,
                                 size: 40,
                                 color: AppColors.primaryMaroon,
                               )
@@ -786,8 +786,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                           color: AppColors.primaryMaroon,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
-                          Icons.camera_alt_rounded,
+                        child: const AppIcon(
+                          AppIconGlyph.cameraSolid,
                           size: 16,
                           color: AppColors.pureWhite,
                         ),
@@ -805,7 +805,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     : null,
                 decoration: InputDecoration(
                   labelText: _tr(widget.lang, 'full_name'),
-                  prefixIcon: const Icon(Icons.person_outline_rounded),
+                  prefixIcon: const AppIcon(AppIconGlyph.person),
                 ),
               ),
               const SizedBox(height: 12),
@@ -816,17 +816,82 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                 decoration: InputDecoration(
                   labelText: _tr(widget.lang, 'mobile_number'),
                   hintText: '0917 123 4567',
-                  prefixIcon: const Icon(Icons.phone_iphone_rounded),
+                  prefixIcon: const AppIcon(AppIconGlyph.smartphone),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                _tr(widget.lang, 'location'),
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                      color: AppColors.mutedSlate,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _provinceCtrl,
+                textInputAction: TextInputAction.next,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: _tr(widget.lang, 'province'),
+                  hintText: 'e.g. Lanao del Sur',
+                  prefixIcon: const AppIcon(AppIconGlyph.map),
                 ),
               ),
               const SizedBox(height: 12),
               TextFormField(
-                controller: _locationCtrl,
+                controller: _cityCtrl,
+                textInputAction: TextInputAction.next,
+                textCapitalization: TextCapitalization.words,
                 decoration: InputDecoration(
-                  labelText: _tr(widget.lang, 'location'),
-                  hintText: 'Marawi City, PH',
-                  prefixIcon: const Icon(Icons.location_on_outlined),
+                  labelText: _tr(widget.lang, 'city'),
+                  hintText: 'e.g. Marawi City',
+                  prefixIcon: const AppIcon(AppIconGlyph.city),
                 ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextFormField(
+                      controller: _barangayCtrl,
+                      textInputAction: TextInputAction.next,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: InputDecoration(
+                        labelText: _tr(widget.lang, 'barangay'),
+                        hintText: 'e.g. MSU Main',
+                        prefixIcon: const AppIcon(AppIconGlyph.locationPin),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: TextFormField(
+                      controller: _zipCodeCtrl,
+                      textInputAction: TextInputAction.done,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(4),
+                      ],
+                      validator: (v) {
+                        final cleaned = v?.trim() ?? '';
+                        if (cleaned.isNotEmpty && cleaned.length != 4) {
+                          return '4 digits';
+                        }
+                        return null;
+                      },
+                      decoration: InputDecoration(
+                        labelText: _tr(widget.lang, 'zip_code'),
+                        hintText: '9700',
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 22),
               ElevatedButton(
@@ -838,13 +903,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                   ),
                 ),
                 child: _saving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.pureWhite,
-                        ),
+                    ? const AppLoader(
+                        size: 24,
+                        color: AppColors.pureWhite,
                       )
                     : Text(_tr(widget.lang, 'save_changes')),
               ),
@@ -999,7 +1060,7 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
                     : null,
                 decoration: InputDecoration(
                   labelText: _tr(widget.lang, 'current_password'),
-                  prefixIcon: const Icon(Icons.verified_user_outlined),
+                  prefixIcon: const AppIcon(AppIconGlyph.verifiedShield),
                 ),
               ),
               const SizedBox(height: 12),
@@ -1022,12 +1083,12 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
                 },
                 decoration: InputDecoration(
                   labelText: _tr(widget.lang, 'new_password'),
-                  prefixIcon: const Icon(Icons.lock_outline_rounded),
+                  prefixIcon: const AppIcon(AppIconGlyph.lock),
                   suffixIcon: IconButton(
-                    icon: Icon(
+                    icon: AppIcon(
                       _obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+                          ? AppIconGlyph.visibility
+                          : AppIconGlyph.visibilityOff,
                     ),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
@@ -1041,7 +1102,7 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
                     v != _newPwdCtrl.text ? 'Passwords do not match' : null,
                 decoration: InputDecoration(
                   labelText: _tr(widget.lang, 'confirm_password'),
-                  prefixIcon: const Icon(Icons.lock_reset_rounded),
+                  prefixIcon: const AppIcon(AppIconGlyph.lockReset),
                 ),
               ),
               const SizedBox(height: 22),
@@ -1054,13 +1115,9 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
                   ),
                 ),
                 child: _saving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.pureWhite,
-                        ),
+                    ? const AppLoader(
+                        size: 24,
+                        color: AppColors.pureWhite,
                       )
                     : Text(_tr(widget.lang, 'verify_and_update')),
               ),
@@ -1125,7 +1182,7 @@ class _SettingsCardGroup extends StatelessWidget {
 }
 
 class _SettingsTile extends StatelessWidget {
-  final IconData icon;
+  final AppIconGlyph icon;
   final String title;
   final String? trailingText;
   final Color textColor;
@@ -1147,7 +1204,7 @@ class _SettingsTile extends StatelessWidget {
     return ListTile(
       onTap: onTap,
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-      leading: Icon(icon, size: 22, color: color),
+      leading: AppIcon(icon, size: 22, color: color),
       title: Text(
         title,
         style: TextStyle(
@@ -1169,8 +1226,8 @@ class _SettingsTile extends StatelessWidget {
             ),
             const SizedBox(width: 6),
           ],
-          Icon(
-            Icons.chevron_right_rounded,
+          AppIcon(
+            AppIconGlyph.chevronRight,
             size: 20,
             color:
                 isDestructive ? AppColors.outOfStockRed : AppColors.mutedSlate,

@@ -8,6 +8,9 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' hide Path;
 import '../../core/theme/app_colors.dart';
 import '../../providers/app_providers.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_snack_bar.dart';
+import '../../widgets/app_icon.dart';
 
 enum _MapLayerMode { street, terrain, satellite }
 
@@ -181,11 +184,9 @@ class _StoreLocationPickerScreenState
           _searching = false;
         });
         if (parsed.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('No matching location found. Try a broader area.'),
-              behavior: SnackBarBehavior.floating,
-            ),
+          AppSnackBar.info(
+            context,
+            'No matching location found. Try a broader area.',
           );
         }
         return;
@@ -196,12 +197,9 @@ class _StoreLocationPickerScreenState
 
     if (!mounted) return;
     setState(() => _searching = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Search failed. Check your internet connection.'),
-        backgroundColor: AppColors.outOfStockRed,
-        behavior: SnackBarBehavior.floating,
-      ),
+    AppSnackBar.error(
+      context,
+      'Search failed. Check your internet connection.',
     );
   }
 
@@ -468,8 +466,8 @@ class _StoreLocationPickerScreenState
                         shadowColor: Colors.black.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(14),
                         child: IconButton(
-                          icon: Icon(
-                            Icons.arrow_back_ios_new_rounded,
+                          icon: AppIcon(
+                            AppIconGlyph.arrowBackIos,
                             size: 18,
                             color: primaryText,
                           ),
@@ -505,18 +503,11 @@ class _StoreLocationPickerScreenState
                               suffixIcon: _searching
                                   ? const Padding(
                                       padding: EdgeInsets.all(12),
-                                      child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: AppColors.primaryMaroon,
-                                        ),
-                                      ),
+                                      child: AppLoader(size: 22),
                                     )
                                   : IconButton(
-                                      icon: const Icon(
-                                        Icons.search_rounded,
+                                      icon: const AppIcon(
+                                        AppIconGlyph.search,
                                         color: AppColors.primaryMaroon,
                                       ),
                                       onPressed: _searchLocation,
@@ -552,8 +543,8 @@ class _StoreLocationPickerScreenState
                             final item = _searchResults[i];
                             return ListTile(
                               dense: true,
-                              leading: const Icon(
-                                Icons.place_outlined,
+                              leading: const AppIcon(
+                                AppIconGlyph.locationPin,
                                 color: AppColors.primaryMaroon,
                                 size: 20,
                               ),
@@ -650,12 +641,12 @@ class _StoreLocationPickerScreenState
                 children: [
                   IconButton(
                     tooltip: 'Switch Map Mode (Street / Terrain / Satellite)',
-                    icon: Icon(
+                    icon: AppIcon(
                       _layerMode == _MapLayerMode.terrain
-                          ? Icons.terrain_rounded
+                          ? AppIconGlyph.terrain
                           : (_layerMode == _MapLayerMode.satellite
-                              ? Icons.satellite_alt_rounded
-                              : Icons.layers_outlined),
+                              ? AppIconGlyph.globe
+                              : AppIconGlyph.layers),
                       color: AppColors.primaryMaroon,
                     ),
                     onPressed: _cycleMapLayer,
@@ -668,7 +659,7 @@ class _StoreLocationPickerScreenState
                   ),
                   IconButton(
                     tooltip: 'Zoom In',
-                    icon: Icon(Icons.add_rounded, color: primaryText),
+                    icon: AppIcon(AppIconGlyph.plus, color: primaryText),
                     onPressed: () => _zoomBy(1),
                   ),
                   Divider(
@@ -679,7 +670,7 @@ class _StoreLocationPickerScreenState
                   ),
                   IconButton(
                     tooltip: 'Zoom Out',
-                    icon: Icon(Icons.remove_rounded, color: primaryText),
+                    icon: AppIcon(AppIconGlyph.minus, color: primaryText),
                     onPressed: () => _zoomBy(-1),
                   ),
                   Divider(
@@ -690,8 +681,8 @@ class _StoreLocationPickerScreenState
                   ),
                   IconButton(
                     tooltip: 'Recenter to High-Accuracy GPS',
-                    icon: const Icon(
-                      Icons.my_location_rounded,
+                    icon: const AppIcon(
+                      AppIconGlyph.gps,
                       color: AppColors.primaryMaroon,
                     ),
                     onPressed: _startHighAccuracyGps,
@@ -735,8 +726,8 @@ class _StoreLocationPickerScreenState
                                   ? NetworkImage(avatarUrl)
                                   : null,
                           child: (avatarUrl == null || avatarUrl.isEmpty)
-                              ? const Icon(
-                                  Icons.storefront_rounded,
+                              ? const AppIcon(
+                                  AppIconGlyph.shopWindow,
                                   color: AppColors.primaryMaroon,
                                 )
                               : null,
@@ -773,8 +764,8 @@ class _StoreLocationPickerScreenState
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.location_on_outlined,
+                        const AppIcon(
+                          AppIconGlyph.locationPin,
                           size: 18,
                           color: AppColors.primaryMaroon,
                         ),
@@ -798,8 +789,8 @@ class _StoreLocationPickerScreenState
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        const Icon(
-                          Icons.access_time_rounded,
+                        const AppIcon(
+                          AppIconGlyph.clock,
                           size: 15,
                           color: AppColors.mutedSlate,
                         ),
@@ -829,7 +820,7 @@ class _StoreLocationPickerScreenState
                           ),
                         );
                       },
-                      icon: const Icon(Icons.check_circle_outline_rounded),
+                      icon: const AppIcon(AppIconGlyph.checkCircle),
                       label: const Text(
                         'Confirm Pinned Location',
                         style: TextStyle(fontWeight: FontWeight.w700),
@@ -885,8 +876,8 @@ class _AvatarPinMarker extends StatelessWidget {
             backgroundColor: AppColors.pureWhite,
             backgroundImage: hasAvatar ? NetworkImage(url) : null,
             child: !hasAvatar
-                ? const Icon(
-                    Icons.storefront_rounded,
+                ? const AppIcon(
+                    AppIconGlyph.shopWindow,
                     size: 22,
                     color: AppColors.primaryMaroon,
                   )

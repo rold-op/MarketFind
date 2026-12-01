@@ -1,10 +1,17 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../providers/app_providers.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_pull_to_refresh.dart';
+import '../../widgets/app_snack_bar.dart';
+import '../../widgets/app_icon.dart';
 
 typedef _StoreMap = Map<String, dynamic>;
 
@@ -49,11 +56,14 @@ class MerchantStoreSetupScreen extends ConsumerStatefulWidget {
 class _MerchantStoreSetupScreenState
     extends ConsumerState<MerchantStoreSetupScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _picker = ImagePicker();
   final _storeNameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _landmarkCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _hoursCtrl = TextEditingController(text: '8:00 AM - 8:00 PM');
+
+  static const _maxStorePhotoBytes = 5 * 1024 * 1024; // 5 MB
 
   String _selectedCategory = 'Groceries & Market';
   String _addressLine = '';
@@ -64,15 +74,25 @@ class _MerchantStoreSetupScreenState
   double? _latitude;
   double? _longitude;
 
+  Uint8List? _pickedPhotoBytes;
+  String? _pickedPhotoExt;
+  String? _existingLogoUrl;
+  bool _removeLogo = false;
+
   bool _loading = true;
   bool _saving = false;
 
   static const _categories = [
+    'Grocery & Pantry Staples',
+    'Personal Care & Hygiene',
+    'Household, Cleaning & Plasticware',
+    'School & Office Supplies',
+    'Basic Hardware & Electrical',
+    'Dry Goods, Accessories & Daily Sundries',
     'Groceries & Market',
     'Pharmacy & Health',
     'Hardware & Supplies',
     'Food & Beverages',
-    'School & Office Supplies',
     'General Merchandise',
   ];
 
@@ -170,6 +190,13 @@ class _MerchantStoreSetupScreenState
 
         _latitude = (store['latitude'] as num?)?.toDouble();
         _longitude = (store['longitude'] as num?)?.toDouble();
+
+        final rawLogo = (store['logo_url'] as String?)?.trim();
+        _existingLogoUrl =
+            (rawLogo != null && rawLogo.isNotEmpty) ? rawLogo : null;
+        _pickedPhotoBytes = null;
+        _pickedPhotoExt = null;
+        _removeLogo = false;
       } else if (merchant != null) {
         _storeNameCtrl.text = (merchant['business_name'] as String?) ?? '';
         _phoneCtrl.text = (merchant['contact_phone'] as String?) ?? '';
@@ -252,16 +279,157 @@ class _MerchantStoreSetupScreenState
     }
   }
 
+  bool get _hasStorePhoto =>
+      _pickedPhotoBytes != null ||
+      (!_removeLogo &&
+          _existingLogoUrl != null &&
+          _existingLogoUrl!.isNotEmpty);
+
+  String _mimeTypeForExtension(String ext) {
+    switch (ext.toLowerCase()) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'jpg':
+      case 'jpeg':
+      default:
+        return 'image/jpeg';
+    }
+  }
+
+  Future<void> _pickStorePhoto() async {
+    if (_saving) return;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const AppIcon(
+                AppIconGlyph.camera,
+                color: AppColors.primaryMaroon,
+              ),
+              title: const Text('Take Photo'),
+              onTap: () => Navigator.of(ctx).pop('camera'),
+            ),
+            ListTile(
+              leading: const AppIcon(
+                AppIconGlyph.photoLibrary,
+                color: AppColors.primaryMaroon,
+              ),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.of(ctx).pop('gallery'),
+            ),
+            if (_hasStorePhoto)
+              ListTile(
+                leading: const AppIcon(
+                  AppIconGlyph.delete,
+                  color: AppColors.outOfStockRed,
+                ),
+                title: const Text(
+                  'Remove Store Photo',
+                  style: TextStyle(color: AppColors.outOfStockRed),
+                ),
+                onTap: () => Navigator.of(ctx).pop('remove'),
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+
+    if (action == null || !mounted) return;
+
+    if (action == 'remove') {
+      setState(() {
+        _pickedPhotoBytes = null;
+        _pickedPhotoExt = null;
+        _removeLogo = true;
+      });
+      return;
+    }
+
+    final source =
+        action == 'camera' ? ImageSource.camera : ImageSource.gallery;
+
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1200,
+        imageQuality: 85,
+      );
+      if (file == null || !mounted) return;
+
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+
+      if (bytes.length > _maxStorePhotoBytes) {
+        AppSnackBar.error(
+          context,
+          'Image is too large. Please choose a photo under 5 MB.',
+        );
+        return;
+      }
+
+      final rawExt = file.name.contains('.')
+          ? file.name.split('.').last.toLowerCase()
+          : 'jpg';
+      final ext = ['jpg', 'jpeg', 'png', 'webp', 'gif'].contains(rawExt)
+          ? rawExt
+          : 'jpg';
+
+      setState(() {
+        _pickedPhotoBytes = bytes;
+        _pickedPhotoExt = ext;
+        _removeLogo = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      AppSnackBar.error(
+        context,
+        'Could not select photo. Please check permissions.',
+      );
+    }
+  }
+
   Future<void> _saveStoreSetup() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _saving = true);
 
+    final client = ref.read(supabaseClientProvider);
+    String? uploadedPath;
+
     try {
-      final client = ref.read(supabaseClientProvider);
       final user = client.auth.currentUser;
       if (user == null) {
         throw const AppException('Session expired. Please sign in again.');
+      }
+
+      String? logoUrl = _removeLogo ? null : _existingLogoUrl;
+      if (_pickedPhotoBytes != null) {
+        final ext = _pickedPhotoExt ?? 'jpg';
+        uploadedPath =
+            '${user.id}/store_photo_${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+        await client.storage.from('avatars').uploadBinary(
+              uploadedPath,
+              _pickedPhotoBytes!,
+              fileOptions: FileOptions(
+                upsert: true,
+                contentType: _mimeTypeForExtension(ext),
+              ),
+            );
+        logoUrl = client.storage.from('avatars').getPublicUrl(uploadedPath);
       }
 
       final storeName = _storeNameCtrl.text.trim();
@@ -314,6 +482,7 @@ class _MerchantStoreSetupScreenState
         'merchant_id': merchantId,
         'name': storeName,
         'description': _selectedCategory,
+        'logo_url': logoUrl,
         'address_line': _addressLine.isNotEmpty ? _addressLine : fullAddress,
         'barangay': _barangay.isNotEmpty ? _barangay : 'Poblacion',
         'city': _city.isNotEmpty ? _city : 'Marawi City',
@@ -344,27 +513,179 @@ class _MerchantStoreSetupScreenState
       }
 
       _loadedAddress = fullAddress;
+      _existingLogoUrl = logoUrl;
+      _pickedPhotoBytes = null;
+      _pickedPhotoExt = null;
+      _removeLogo = false;
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Store setup saved successfully!'),
-          backgroundColor: AppColors.inStockGreen,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      AppSnackBar.success(context, 'Store setup saved successfully!');
     } catch (e) {
+      if (uploadedPath != null) {
+        try {
+          await client.storage.from('avatars').remove([uploadedPath]);
+        } catch (_) {}
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppException.fromError(e).userMessage),
-          backgroundColor: AppColors.outOfStockRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      AppSnackBar.error(context, AppException.fromError(e).userMessage);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Widget _buildStorePhotoSection({
+    required bool isDark,
+    required Color primaryText,
+  }) {
+    final subtleText = isDark ? const Color(0xFFA8A2B3) : AppColors.mutedSlate;
+    final photoSurface =
+        isDark ? const Color(0xFF26232D) : AppColors.pureWhite;
+    final accentColor =
+        isDark ? const Color(0xFFE05A78) : AppColors.primaryMaroon;
+    final accentBg =
+        isDark ? const Color(0xFF3A1A24) : AppColors.lightPinkBlush;
+
+    Widget buildPlaceholder() {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: accentBg,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              alignment: Alignment.center,
+              child: AppIcon(
+                AppIconGlyph.addPhoto,
+                size: 24,
+                color: accentColor,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Add Store Photo',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: primaryText,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'Tap to upload your storefront or store logo',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: subtleText,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget photoContent;
+    if (_pickedPhotoBytes != null) {
+      photoContent = Padding(
+        padding: const EdgeInsets.all(8),
+        child: Image.memory(
+          _pickedPhotoBytes!,
+          width: double.infinity,
+          height: double.infinity,
+          fit: BoxFit.contain,
+        ),
+      );
+    } else if (!_removeLogo &&
+        _existingLogoUrl != null &&
+        _existingLogoUrl!.isNotEmpty) {
+      photoContent = Padding(
+        padding: const EdgeInsets.all(8),
+        child: Image.network(
+          _existingLogoUrl!,
+          width: double.infinity,
+          height: double.infinity,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => buildPlaceholder(),
+        ),
+      );
+    } else {
+      photoContent = buildPlaceholder();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Store Photo',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: subtleText,
+              ),
+            ),
+            const Spacer(),
+            if (_hasStorePhoto)
+              GestureDetector(
+                onTap: _saving ? null : _pickStorePhoto,
+                child: Text(
+                  'Change Photo',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Material(
+          color: photoSurface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _saving ? null : _pickStorePhoto,
+            child: SizedBox(
+              height: 168,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  photoContent,
+                  if (_hasStorePhoto)
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFFA82443)
+                              : AppColors.primaryMaroon,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        alignment: Alignment.center,
+                        child: const AppIcon(
+                          AppIconGlyph.cameraSolid,
+                          size: 16,
+                          color: AppColors.pureWhite,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -390,26 +711,23 @@ class _MerchantStoreSetupScreenState
       ),
       body: _loading
           ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primaryMaroon),
+              child: AppLoader(size: 56),
             )
-          : Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+          : AppPullToRefresh(
+              onRefresh: _loadStoreDetails,
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
                 children: [
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: cardColor,
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black
-                              .withValues(alpha: isDark ? 0.22 : 0.04),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
+                      color: isDark
+                          ? const Color(0xFF1C1A21)
+                          : AppColors.softSurface,
+                      borderRadius: BorderRadius.circular(20),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -422,6 +740,11 @@ class _MerchantStoreSetupScreenState
                             color: primaryText,
                           ),
                         ),
+                        const SizedBox(height: 14),
+                        _buildStorePhotoSection(
+                          isDark: isDark,
+                          primaryText: primaryText,
+                        ),
                         const SizedBox(height: 16),
                         TextFormField(
                           controller: _storeNameCtrl,
@@ -431,7 +754,7 @@ class _MerchantStoreSetupScreenState
                               : null,
                           decoration: const InputDecoration(
                             labelText: 'Store Name',
-                            prefixIcon: Icon(Icons.storefront_outlined),
+                            prefixIcon: AppIcon(AppIconGlyph.shop),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -440,7 +763,7 @@ class _MerchantStoreSetupScreenState
                           initialValue: _selectedCategory,
                           decoration: const InputDecoration(
                             labelText: 'Store Category',
-                            prefixIcon: Icon(Icons.category_outlined),
+                            prefixIcon: AppIcon(AppIconGlyph.category),
                           ),
                           items: _categories
                               .map(
@@ -470,8 +793,8 @@ class _MerchantStoreSetupScreenState
                           decoration: const InputDecoration(
                             labelText: 'Store Address',
                             hintText: 'Tap to select Province, City, Barangay',
-                            prefixIcon: Icon(Icons.location_on_outlined),
-                            suffixIcon: Icon(Icons.chevron_right_rounded),
+                            prefixIcon: AppIcon(AppIconGlyph.locationPin),
+                            suffixIcon: AppIcon(AppIconGlyph.chevronRight),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -482,7 +805,7 @@ class _MerchantStoreSetupScreenState
                           decoration: const InputDecoration(
                             labelText: 'Nearest Landmark (Optional)',
                             hintText: 'e.g. Near MSU Main Gate / Public Market',
-                            prefixIcon: Icon(Icons.flag_outlined),
+                            prefixIcon: AppIcon(AppIconGlyph.flag),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -494,7 +817,7 @@ class _MerchantStoreSetupScreenState
                           decoration: const InputDecoration(
                             labelText: 'Contact Number',
                             hintText: '0917 123 4567',
-                            prefixIcon: Icon(Icons.phone_iphone_rounded),
+                            prefixIcon: AppIcon(AppIconGlyph.smartphone),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -503,7 +826,7 @@ class _MerchantStoreSetupScreenState
                           decoration: const InputDecoration(
                             labelText: 'Operating Hours',
                             hintText: '8:00 AM - 8:00 PM',
-                            prefixIcon: Icon(Icons.access_time_rounded),
+                            prefixIcon: AppIcon(AppIconGlyph.clock),
                           ),
                         ),
                       ],
@@ -513,21 +836,20 @@ class _MerchantStoreSetupScreenState
                   ElevatedButton(
                     onPressed: _saving ? null : _saveStoreSetup,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryMaroon,
+                      backgroundColor: isDark
+                          ? const Color(0xFFA82443)
+                          : AppColors.primaryMaroon,
                       foregroundColor: AppColors.pureWhite,
-                      minimumSize: const Size.fromHeight(52),
+                      elevation: 0,
+                      minimumSize: const Size.fromHeight(48),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                     child: _saving
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: AppColors.pureWhite,
-                            ),
+                        ? const AppLoader(
+                            size: 24,
+                            color: AppColors.pureWhite,
                           )
                         : const Text(
                             'Save Store Setup',
@@ -539,6 +861,7 @@ class _MerchantStoreSetupScreenState
                   ),
                 ],
               ),
+            ),
             ),
     );
   }
@@ -753,7 +1076,7 @@ class _AddressPickerSheetState extends State<_AddressPickerSheet> {
               decoration: InputDecoration(
                 labelText:
                     _loadingProvinces ? 'Loading Provinces...' : 'Province',
-                prefixIcon: const Icon(Icons.map_outlined),
+                prefixIcon: const AppIcon(AppIconGlyph.map),
               ),
               items: _provinces
                   .map(
@@ -776,7 +1099,7 @@ class _AddressPickerSheetState extends State<_AddressPickerSheet> {
                 labelText: _loadingCities
                     ? 'Loading Cities/Municipalities...'
                     : 'City / Municipality',
-                prefixIcon: const Icon(Icons.location_city_outlined),
+                prefixIcon: const AppIcon(AppIconGlyph.city),
               ),
               items: _cities
                   .map(
@@ -800,7 +1123,7 @@ class _AddressPickerSheetState extends State<_AddressPickerSheet> {
               decoration: InputDecoration(
                 labelText:
                     _loadingBarangays ? 'Loading Barangays...' : 'Barangay',
-                prefixIcon: const Icon(Icons.place_outlined),
+                prefixIcon: const AppIcon(AppIconGlyph.locationPin),
               ),
               items: _barangays
                   .map(
@@ -822,7 +1145,7 @@ class _AddressPickerSheetState extends State<_AddressPickerSheet> {
               decoration: const InputDecoration(
                 labelText: 'Street / Purok / Building (Optional)',
                 hintText: 'e.g. Purok 2, Stall 4',
-                prefixIcon: Icon(Icons.home_outlined),
+                prefixIcon: AppIcon(AppIconGlyph.home),
               ),
             ),
             const SizedBox(height: 20),

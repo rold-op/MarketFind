@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_colors.dart';
+import 'app_icon.dart';
 
 class ProductImageView extends StatelessWidget {
   final String? imageUrl;
@@ -19,7 +20,7 @@ class ProductImageView extends StatelessWidget {
     this.width,
     this.height,
     this.borderRadius,
-    this.fit = BoxFit.cover,
+    this.fit = BoxFit.contain,
   });
 
   bool _isValidHttpUrl(String? raw) {
@@ -82,25 +83,25 @@ class ProductImageView extends StatelessWidget {
     return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80';
   }
 
-  IconData get _categoryIcon {
+  AppIconGlyph get _categoryIcon {
     final text =
         '${productName.toLowerCase()} ${(categoryName ?? '').toLowerCase()}';
     if (text.contains('laptop') ||
         text.contains('phone') ||
         text.contains('electronic')) {
-      return Icons.devices_rounded;
+      return AppIconGlyph.laptop;
     }
     if (text.contains('school') ||
         text.contains('pen') ||
         text.contains('calculator')) {
-      return Icons.edit_note_rounded;
+      return AppIconGlyph.editNote;
     }
     if (text.contains('food') ||
         text.contains('grocery') ||
         text.contains('rice')) {
-      return Icons.local_grocery_store_rounded;
+      return AppIconGlyph.cart;
     }
-    return Icons.shopping_bag_rounded;
+    return AppIconGlyph.shoppingBag;
   }
 
   int? _cacheDimension(double? logicalSize, double dpr) {
@@ -113,7 +114,6 @@ class ProductImageView extends StatelessWidget {
   Widget _iconPlaceholder(BuildContext context, {required bool isError}) {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final memW = _cacheDimension(width, dpr);
-    final memH = _cacheDimension(height, dpr);
 
     if (isError && _isValidHttpUrl(imageUrl)) {
       return CachedNetworkImage(
@@ -122,7 +122,6 @@ class ProductImageView extends StatelessWidget {
         height: height,
         fit: fit,
         memCacheWidth: memW,
-        memCacheHeight: memH,
         placeholder: (_, __) => _iconBox(isError: true),
         errorWidget: (_, __, ___) => _iconBox(isError: true),
       );
@@ -139,7 +138,7 @@ class ProductImageView extends StatelessWidget {
           ? AppColors.lightPinkBlush
           : AppColors.lightPinkBlush.withValues(alpha: 0.55),
       alignment: Alignment.center,
-      child: Icon(
+      child: AppIcon(
         _categoryIcon,
         color: isError
             ? AppColors.primaryMaroon
@@ -155,22 +154,26 @@ class ProductImageView extends StatelessWidget {
     final effectiveUrl = hasCustomUrl ? imageUrl!.trim() : _resolvedFallbackUrl;
     final radius = borderRadius ?? BorderRadius.circular(14);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stageBg = isDark ? const Color(0xFF26232D) : AppColors.pureWhite;
 
     return Semantics(
       label: productName,
       image: true,
       child: ClipRRect(
         borderRadius: radius,
-        child: SizedBox(
+        child: Container(
           width: width,
           height: height,
+          color: fit == BoxFit.contain ? stageBg : null,
+          padding: fit == BoxFit.contain ? const EdgeInsets.all(6) : null,
+          alignment: Alignment.center,
           child: CachedNetworkImage(
             imageUrl: effectiveUrl,
             width: width,
             height: height,
             fit: fit,
             memCacheWidth: _cacheDimension(width, dpr),
-            memCacheHeight: _cacheDimension(height, dpr),
             placeholder: (ctx, __) => _iconPlaceholder(ctx, isError: false),
             errorWidget: (ctx, __, ___) => _iconPlaceholder(ctx, isError: true),
           ),

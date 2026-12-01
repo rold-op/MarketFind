@@ -9,8 +9,11 @@ import '../../providers/app_providers.dart';
 import '../../providers/discovery_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../util/formatters.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_pull_to_refresh.dart';
 import '../../widgets/product_image_view.dart';
 import '../../widgets/state_views.dart';
+import '../../widgets/app_icon.dart';
 
 class SavedFavoritesScreen extends ConsumerWidget {
   const SavedFavoritesScreen({super.key});
@@ -28,6 +31,8 @@ class SavedFavoritesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Saved Price Watchlist')),
       body: featuredAsync.when(
+        skipLoadingOnRefresh: true,
+        skipLoadingOnReload: true,
         loading: () => const LoadingStateView(message: 'Loading watchlist...'),
         error: (err, _) => ErrorStateView(
           message: AppException.fromError(err).userMessage,
@@ -51,7 +56,7 @@ class SavedFavoritesScreen extends ConsumerWidget {
 
           if (savedItems.isEmpty && missingIds.isEmpty) {
             return EmptyStateView(
-              icon: Icons.favorite_border_rounded,
+              icon: AppIconGlyph.heart,
               title: 'Your Price Watchlist is Empty',
               subtitle:
                   'Tap the heart icon on any product to track local price drops across Marawi & MSU stores.',
@@ -64,8 +69,15 @@ class SavedFavoritesScreen extends ConsumerWidget {
             );
           }
 
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 110),
+          return AppPullToRefresh(
+            onRefresh: () async {
+              try {
+                final _ = await ref.refresh(featuredProductsProvider.future);
+              } catch (_) {}
+            },
+            child: ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 110),
             itemCount: savedItems.length + missingIds.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
@@ -129,8 +141,8 @@ class SavedFavoritesScreen extends ConsumerWidget {
                         ),
                         IconButton(
                           tooltip: 'Remove from Watchlist',
-                          icon: const Icon(
-                            Icons.favorite_rounded,
+                          icon: const AppIcon(
+                            AppIconGlyph.heartSolid,
                             color: AppColors.primaryMaroon,
                           ),
                           onPressed: () =>
@@ -149,6 +161,7 @@ class SavedFavoritesScreen extends ConsumerWidget {
                 onTap: () => context.push('/shopper/product/$fallbackId'),
               );
             },
+          ),
           );
         },
       ),
@@ -180,14 +193,7 @@ class _FallbackWatchlistTile extends ConsumerWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: AppColors.lightGrey, width: 1.5),
         ),
-        child: const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: AppColors.primaryMaroon,
-          ),
-        ),
+        child: const AppLoader(size: 28),
       ),
       error: (_, __) => Container(
         padding: const EdgeInsets.all(12),
@@ -208,8 +214,8 @@ class _FallbackWatchlistTile extends ConsumerWidget {
             ),
             IconButton(
               tooltip: 'Remove from Watchlist',
-              icon: const Icon(
-                Icons.favorite_rounded,
+              icon: const AppIcon(
+                AppIconGlyph.heartSolid,
                 color: AppColors.primaryMaroon,
               ),
               onPressed: onRemove,
@@ -278,8 +284,8 @@ class _FallbackWatchlistTile extends ConsumerWidget {
                 ),
                 IconButton(
                   tooltip: 'Remove from Watchlist',
-                  icon: const Icon(
-                    Icons.favorite_rounded,
+                  icon: const AppIcon(
+                    AppIconGlyph.heartSolid,
                     color: AppColors.primaryMaroon,
                   ),
                   onPressed: onRemove,

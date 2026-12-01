@@ -18,6 +18,10 @@ class RouteNames {
   static const String storeDetails = '/shopper/store/:storeId';
   static const String storeMap = '/shopper/map';
   static const String favorites = '/shopper/favorites';
+  static const String merchandiseCatalog = '/shopper/merchandise';
+  static const String merchandiseProductDetail =
+      '/shopper/merchandise/product/:id';
+  static const String merchandiseCart = '/shopper/merchandise/cart';
   static const String notifications = '/shopper/notifications';
   static const String profile = '/shopper/profile';
   static const String editProfile = '/shopper/profile/edit';

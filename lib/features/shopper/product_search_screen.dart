@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
+import '../../l10n/locale_controller.dart';
 import '../../models/discovery_product_card_model.dart';
 import '../../models/search_filter_state.dart';
 import '../../providers/app_providers.dart';
@@ -14,6 +15,8 @@ import '../../widgets/editorial_components.dart';
 import '../../widgets/product_image_view.dart';
 import '../../widgets/state_views.dart';
 import 'product_details_screen.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_pull_to_refresh.dart';
 
 class ProductSearchScreen extends ConsumerStatefulWidget {
   const ProductSearchScreen({super.key});
@@ -68,6 +71,7 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     final resultsAsync = ref.watch(searchResultsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final savedIds = ref.watch(savedProductIdsProvider);
+    final strings = ref.watch(appStringsProvider);
     final info = ResponsiveInfo.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hPad = info.horizontalPadding;
@@ -78,9 +82,9 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
         for (final c in cats) {
           if (c.id == filterState.categoryId) return c.name;
         }
-        return 'Discover';
+        return strings.get('discover');
       },
-      orElse: () => 'Discover',
+      orElse: () => strings.get('discover'),
     );
 
     final masterPane = Column(
@@ -97,16 +101,16 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                       .read(searchFilterProvider.notifier)
                       .update((s) => s.copyWith(query: val)),
                   decoration: InputDecoration(
-                    hintText: 'Search for brands, items...',
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
+                    hintText: strings.get('search_items_placeholder'),
+                    prefixIcon: AppIcon(
+                      AppIconGlyph.search,
                       color: isDark
                           ? const Color(0xFFF4F1F6)
                           : AppColors.inkBlack,
                     ),
                     suffixIcon: filterState.query.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18),
+                            icon: const AppIcon(AppIconGlyph.close, size: 18),
                             onPressed: () {
                               _searchCtrl.clear();
                               ref
@@ -120,7 +124,9 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
               ),
               const SizedBox(width: 10),
               EditorialSquircleButton(
-                icon: Icons.tune_rounded,
+                icon: filterState.onlyInStock
+                    ? AppIconGlyph.filterSolid
+                    : AppIconGlyph.filter,
                 size: 48,
                 tooltip: filterState.onlyInStock
                     ? 'Showing In Stock Only (tap for all)'
@@ -145,7 +151,7 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
             scrollDirection: Axis.horizontal,
             children: [
               _CategoryFilterPill(
-                label: 'All',
+                label: strings.get('all'),
                 selected: filterState.categoryId == null,
                 onTap: () => ref
                     .read(searchFilterProvider.notifier)
@@ -180,6 +186,8 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
         // Editorial 2-to-4 Column Product Grid
         Expanded(
           child: resultsAsync.when(
+            skipLoadingOnRefresh: true,
+            skipLoadingOnReload: true,
             loading: () => const LoadingStateView(
               message: 'Searching Marawi & MSU stores...',
               showSkeletonGrid: true,
@@ -212,16 +220,55 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                 );
               }
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final cols = info.gridColumnsForWidth(
-                    constraints.maxWidth,
-                    maxColumns: info.useMasterDetail ? 2 : 4,
-                  );
-                  final spacing = info.gridSpacing;
+              return AppPullToRefresh(
+                onRefresh: () async {
+                  ref.invalidate(categoriesProvider);
+                  try {
+                    final _ = await ref.refresh(searchResultsProvider.future);
+                  } catch (_) {}
+                },
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = info.gridColumnsForWidth(
+                      constraints.maxWidth,
+                      maxColumns: info.useMasterDetail ? 2 : 4,
+                    );
+                    final spacing = info.gridSpacing;
 
-                  if (cols == 1) {
-                    return ListView.separated(
+                    if (cols == 1) {
+                      return ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          hPad,
+                          4,
+                          hPad,
+                          info.bottomContentPadding,
+                        ),
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => SizedBox(height: spacing),
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          final isSaved = savedIds.contains(item.productId);
+                          return _CompactSearchCard(
+                            item: item,
+                            isSaved: isSaved,
+                            onToggleSave: () =>
+                                _toggleSaved(savedIds, item.productId),
+                            onTap: () => context
+                                .push('/shopper/product/${item.productId}'),
+                          );
+                        },
+                      );
+                    }
+
+                    final usableWidth = constraints.maxWidth - (hPad * 2);
+                    final cardWidth =
+                        (usableWidth - (spacing * (cols - 1))) / cols;
+                    final imageHeight = cardWidth * 0.75;
+                    final tileExtent = imageHeight + (86.0 * info.textScaleBoost);
+
+                    return GridView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
                       padding: EdgeInsets.fromLTRB(
                         hPad,
                         4,
@@ -229,64 +276,37 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                         info.bottomContentPadding,
                       ),
                       itemCount: items.length,
-                      separatorBuilder: (_, __) => SizedBox(height: spacing),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: spacing,
+                        crossAxisSpacing: spacing,
+                        mainAxisExtent: tileExtent,
+                      ),
                       itemBuilder: (context, index) {
                         final item = items[index];
                         final isSaved = savedIds.contains(item.productId);
-                        return _CompactSearchCard(
+                        final isSelected = info.useMasterDetail &&
+                            _selectedProductId == item.productId;
+                        return EditorialProductCard(
                           item: item,
                           isSaved: isSaved,
+                          isSelected: isSelected,
                           onToggleSave: () =>
                               _toggleSaved(savedIds, item.productId),
-                          onTap: () =>
-                              context.push('/shopper/product/${item.productId}'),
+                          onTap: () {
+                            if (info.useMasterDetail) {
+                              setState(
+                                () => _selectedProductId = item.productId,
+                              );
+                            } else {
+                              context.push('/shopper/product/${item.productId}');
+                            }
+                          },
                         );
                       },
                     );
-                  }
-
-                  final usableWidth = constraints.maxWidth - (hPad * 2);
-                  final cardWidth =
-                      (usableWidth - (spacing * (cols - 1))) / cols;
-                  final imageHeight = cardWidth * 0.75;
-                  final tileExtent = imageHeight + (86.0 * info.textScaleBoost);
-
-                  return GridView.builder(
-                    padding: EdgeInsets.fromLTRB(
-                      hPad,
-                      4,
-                      hPad,
-                      info.bottomContentPadding,
-                    ),
-                    itemCount: items.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      mainAxisSpacing: spacing,
-                      crossAxisSpacing: spacing,
-                      mainAxisExtent: tileExtent,
-                    ),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      final isSaved = savedIds.contains(item.productId);
-                      final isSelected = info.useMasterDetail &&
-                          _selectedProductId == item.productId;
-                      return EditorialProductCard(
-                        item: item,
-                        isSaved: isSaved,
-                        isSelected: isSelected,
-                        onToggleSave: () =>
-                            _toggleSaved(savedIds, item.productId),
-                        onTap: () {
-                          if (info.useMasterDetail) {
-                            setState(() => _selectedProductId = item.productId);
-                          } else {
-                            context.push('/shopper/product/${item.productId}');
-                          }
-                        },
-                      );
-                    },
-                  );
-                },
+                  },
+                ),
               );
             },
           ),
@@ -318,7 +338,7 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
             padding: const EdgeInsets.only(right: 14),
             child: Center(
               child: EditorialSquircleButton(
-                icon: Icons.favorite_border_rounded,
+                icon: AppIconGlyph.heart,
                 badgeCount: savedIds.length,
                 size: 40,
                 tooltip: 'Saved Watchlist',
@@ -342,7 +362,7 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                       )
                     : null,
                 emptyDetailPlaceholder: const MasterDetailPlaceholder(
-                  icon: Icons.shopping_bag_outlined,
+                  icon: AppIconGlyph.shoppingBag,
                   title: 'Select a product',
                   subtitle:
                       'Pick any product card on the left to inspect store availability and compare Marawi prices side-by-side.',
@@ -475,10 +495,10 @@ class _CompactSearchCard extends StatelessWidget {
               IconButton(
                 onPressed: onToggleSave,
                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                icon: Icon(
+                icon: AppIcon(
                   isSaved
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
+                      ? AppIconGlyph.heartSolid
+                      : AppIconGlyph.heart,
                   size: 20,
                   color: isSaved ? AppColors.primaryMaroon : AppColors.inkBlack,
                 ),

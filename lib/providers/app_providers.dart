@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/supabase_config.dart';
+import '../l10n/locale_controller.dart';
 import '../models/user_profile.dart';
 import '../services/connectivity_service.dart';
 import '../services/location_service.dart';
@@ -77,5 +78,7 @@ final savedProductIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
 
 final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.light);
 
-/// Supported codes: 'en' (English), 'fil' (Filipino), 'ceb' (Cebuano)
-final appLanguageProvider = StateProvider<String>((ref) => 'en');
+/// Active UI language code ('en', 'fil', 'ceb', 'mrw').
+final appLanguageProvider = Provider<String>((ref) {
+  return ref.watch(localeControllerProvider).languageCode;
+});

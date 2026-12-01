@@ -5,6 +5,8 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../providers/discovery_providers.dart';
 import '../../util/validators.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_icon.dart';
 
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -116,20 +118,16 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         validator: Validators.email,
                         decoration: const InputDecoration(
                           labelText: 'Email Address',
-                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                          prefixIcon: AppIcon(AppIconGlyph.mail),
                         ),
                       ),
                       const SizedBox(height: 20),
                       ElevatedButton(
                         onPressed: _isLoading ? null : _submit,
                         child: _isLoading
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.4,
-                                  color: AppColors.pureWhite,
-                                ),
+                            ? const AppLoader(
+                                size: 24,
+                                color: AppColors.pureWhite,
                               )
                             : const Text(
                                 'Send Reset Link',

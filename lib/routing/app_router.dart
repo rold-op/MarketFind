@@ -6,6 +6,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
+import '../features/merchandise/merchandise_catalog_screen.dart';
+import '../features/merchandise/merchandise_product_detail_screen.dart';
+import '../features/merchandise/smart_cart_screen.dart';
 import '../features/merchant/merchant_shell_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/shopper/price_comparison_screen.dart';
@@ -33,6 +36,43 @@ CustomTransitionPage<void> _buildSlideUpPage({
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutQuart,
+        reverseCurve: Curves.easeInCubic,
+      );
+
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: beginOffset,
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+CustomTransitionPage<void> _buildSectionTransitionPage({
+  required LocalKey key,
+  required Widget child,
+  Duration duration = const Duration(milliseconds: 240),
+  Duration reverseDuration = const Duration(milliseconds: 200),
+  Offset beginOffset = const Offset(0.04, 0),
+}) {
+  return CustomTransitionPage<void>(
+    key: key,
+    transitionDuration: duration,
+    reverseTransitionDuration: reverseDuration,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+        return child;
+      }
+
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
         reverseCurve: Curves.easeInCubic,
       );
 
@@ -109,7 +149,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: const OnboardingScreen(),
+        ),
       ),
       GoRoute(
         path: '/login',
@@ -127,45 +170,94 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/forgot-password',
-        builder: (context, state) => const ForgotPasswordScreen(),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: const ForgotPasswordScreen(),
+        ),
       ),
 
       // Shopper Main Shell & Detail Routes
       GoRoute(
         path: '/shopper/home',
-        builder: (context, state) => const ShopperShellScreen(),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          beginOffset: const Offset(0, 0.02),
+          child: const ShopperShellScreen(),
+        ),
       ),
       GoRoute(
         path: '/shopper/product/:id',
-        builder: (context, state) => ProductDetailsScreen(
-          productId: _readPathParamId(state),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: ProductDetailsScreen(
+            productId: _readPathParamId(state),
+          ),
         ),
       ),
       GoRoute(
         path: '/shopper/compare/:id',
-        builder: (context, state) => PriceComparisonScreen(
-          productId: _readPathParamId(state),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: PriceComparisonScreen(
+            productId: _readPathParamId(state),
+          ),
         ),
       ),
       GoRoute(
         path: '/shopper/store/:id',
-        builder: (context, state) => StoreDetailsScreen(
-          storeId: _readPathParamId(state),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: StoreDetailsScreen(
+            storeId: _readPathParamId(state),
+          ),
         ),
       ),
       GoRoute(
         path: '/shopper/search',
-        builder: (context, state) => const ShopperSearchScreen(),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: const ShopperSearchScreen(),
+        ),
       ),
       GoRoute(
         path: '/shopper/saved',
-        builder: (context, state) => const SavedFavoritesScreen(),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: const SavedFavoritesScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/shopper/merchandise',
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: const MerchandiseCatalogScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/shopper/merchandise/product/:id',
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: MerchandiseProductDetailScreen(
+            productId: _readPathParamId(state),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/shopper/merchandise/cart',
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: const SmartCartScreen(),
+        ),
       ),
 
       // Merchant Main Shell
       GoRoute(
         path: '/merchant/dashboard',
-        builder: (context, state) => const MerchantShellScreen(),
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          beginOffset: const Offset(0, 0.02),
+          child: const MerchantShellScreen(),
+        ),
       ),
     ],
   );

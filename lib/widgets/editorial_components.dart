@@ -3,11 +3,12 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_theme.dart';
 import '../models/discovery_product_card_model.dart';
 import '../util/formatters.dart';
+import 'app_icon.dart';
 import 'product_image_view.dart';
 
 /// Soft rounded-square icon button inspired by the reference header & hero actions.
 class EditorialSquircleButton extends StatelessWidget {
-  final IconData icon;
+  final AppIconGlyph icon;
   final VoidCallback? onTap;
   final Color? iconColor;
   final Color? backgroundColor;
@@ -51,7 +52,7 @@ class EditorialSquircleButton extends StatelessWidget {
             clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
-              Icon(icon, size: 20, color: fg),
+              AppIcon(icon, size: 20, color: fg),
               if (badgeCount > 0)
                 Positioned(
                   top: -3,
@@ -268,10 +269,10 @@ class EditorialProductCard extends StatelessWidget {
                                   ),
                                 ],
                               ),
-                              child: Icon(
+                              child: AppIcon(
                                 isSaved
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
+                                    ? AppIconGlyph.heartSolid
+                                    : AppIconGlyph.heart,
                                 size: 17,
                                 color: isSaved
                                     ? AppColors.primaryMaroon

@@ -81,8 +81,12 @@ class StoreProductListing {
   final String storeProductId;
   final String storeId;
   final String storeName;
+  final String? storeLogoUrl;
+  final String? addressLine;
   final String barangay;
+  final String? city;
   final String? landmark;
+  final String? operatingHours;
   final String contactNumber;
   final double latitude;
   final double longitude;
@@ -99,8 +103,12 @@ class StoreProductListing {
     required this.storeProductId,
     required this.storeId,
     required this.storeName,
+    this.storeLogoUrl,
+    this.addressLine,
     required this.barangay,
+    this.city,
     this.landmark,
+    this.operatingHours,
     required this.contactNumber,
     required this.latitude,
     required this.longitude,
@@ -114,6 +122,26 @@ class StoreProductListing {
     this.distanceMeters,
   });
 
+  String get formattedAddress {
+    final parts = <String>[];
+    void addPart(String? raw) {
+      final cleaned = raw?.trim();
+      if (cleaned == null || cleaned.isEmpty) return;
+      final alreadyIncluded = parts.any(
+        (existing) => existing.toLowerCase() == cleaned.toLowerCase(),
+      );
+      if (!alreadyIncluded) parts.add(cleaned);
+    }
+
+    addPart(addressLine);
+    addPart(barangay);
+    addPart(city);
+    if (parts.isEmpty) {
+      addPart(landmark);
+    }
+    return parts.isNotEmpty ? parts.join(', ') : 'Marawi City';
+  }
+
   factory StoreProductListing.fromComparisonJson(Map<String, dynamic> json) {
     final updatedAt = _readDateTime(json, 'last_updated_at');
     final staleFromDb = _readNullableBool(json, 'is_stale');
@@ -122,8 +150,13 @@ class StoreProductListing {
       storeProductId: _readStringId(json, const ['store_product_id', 'id']),
       storeId: _readStringId(json, const ['store_id']),
       storeName: _readNonEmpty(json, 'store_name', 'Local Store'),
+      storeLogoUrl: _readNullableText(json, 'logo_url') ??
+          _readNullableText(json, 'store_logo_url'),
+      addressLine: _readNullableText(json, 'address_line'),
       barangay: _readNonEmpty(json, 'barangay', ''),
+      city: _readNullableText(json, 'city'),
       landmark: _readNullableText(json, 'landmark'),
+      operatingHours: _readNullableText(json, 'operating_hours'),
       contactNumber: _readNonEmpty(json, 'contact_number', ''),
       latitude: _readDouble(json, 'latitude'),
       longitude: _readDouble(json, 'longitude'),
@@ -144,9 +177,17 @@ class StoreProductListing {
     String? storeProductId,
     String? storeId,
     String? storeName,
+    String? storeLogoUrl,
+    bool clearStoreLogoUrl = false,
+    String? addressLine,
+    bool clearAddressLine = false,
     String? barangay,
+    String? city,
+    bool clearCity = false,
     String? landmark,
     bool clearLandmark = false,
+    String? operatingHours,
+    bool clearOperatingHours = false,
     String? contactNumber,
     double? latitude,
     double? longitude,
@@ -167,8 +208,14 @@ class StoreProductListing {
       storeProductId: storeProductId ?? this.storeProductId,
       storeId: storeId ?? this.storeId,
       storeName: storeName ?? this.storeName,
+      storeLogoUrl:
+          clearStoreLogoUrl ? null : (storeLogoUrl ?? this.storeLogoUrl),
+      addressLine: clearAddressLine ? null : (addressLine ?? this.addressLine),
       barangay: barangay ?? this.barangay,
+      city: clearCity ? null : (city ?? this.city),
       landmark: clearLandmark ? null : (landmark ?? this.landmark),
+      operatingHours:
+          clearOperatingHours ? null : (operatingHours ?? this.operatingHours),
       contactNumber: contactNumber ?? this.contactNumber,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
@@ -194,8 +241,12 @@ class StoreProductListing {
         other.storeProductId == storeProductId &&
         other.storeId == storeId &&
         other.storeName == storeName &&
+        other.storeLogoUrl == storeLogoUrl &&
+        other.addressLine == addressLine &&
         other.barangay == barangay &&
+        other.city == city &&
         other.landmark == landmark &&
+        other.operatingHours == operatingHours &&
         other.contactNumber == contactNumber &&
         other.latitude == latitude &&
         other.longitude == longitude &&
@@ -214,8 +265,12 @@ class StoreProductListing {
         storeProductId,
         storeId,
         storeName,
+        storeLogoUrl,
+        addressLine,
         barangay,
+        city,
         landmark,
+        operatingHours,
         contactNumber,
         latitude,
         longitude,

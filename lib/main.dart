@@ -1,12 +1,17 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/supabase_config.dart';
 import 'core/theme/app_theme.dart';
+import 'l10n/custom_material_localizations.dart';
+import 'l10n/locale_controller.dart';
 import 'providers/app_providers.dart';
 import 'routing/app_router.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  final initialLocale = await LocaleController.readPersistedLocale();
 
   try {
     await SupabaseConfig.initialize();
@@ -15,8 +20,11 @@ Future<void> main() async {
   }
 
   runApp(
-    const ProviderScope(
-      child: MarketFindApp(),
+    ProviderScope(
+      overrides: [
+        initialLocaleProvider.overrideWithValue(initialLocale),
+      ],
+      child: const MarketFindApp(),
     ),
   );
 }
@@ -58,6 +66,22 @@ ThemeData _buildDarkTheme() {
       backgroundColor: Color(0xFF1C1A21),
       surfaceTintColor: Colors.transparent,
       constraints: BoxConstraints(maxWidth: 520),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: const Color(0xFF26232D),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFF3B3547), width: 1),
+      ),
+      contentTextStyle: const TextStyle(
+        fontFamily: AppTheme.fontFamily,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.15,
+        color: Color(0xFFF4F1F6),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -115,10 +139,25 @@ class MarketFindApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final currentLocale = ref.watch(localeControllerProvider);
 
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
       title: 'MARKETFind',
+      locale: currentLocale,
+      supportedLocales: const [
+        Locale('en'),
+        Locale('fil'),
+        Locale('ceb'),
+        Locale('mrw'),
+      ],
+      localizationsDelegates: const [
+        CustomMaterialLocalizationsDelegate(),
+        CustomCupertinoLocalizationsDelegate(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       themeMode: themeMode,
       theme: AppTheme.lightTheme,
       darkTheme: _buildDarkTheme(),

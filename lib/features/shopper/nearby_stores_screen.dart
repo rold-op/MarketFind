@@ -4,9 +4,12 @@ import 'package:go_router/go_router.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
+import '../../l10n/locale_controller.dart';
 import '../../providers/app_providers.dart';
-import '../../widgets/editorial_components.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_pull_to_refresh.dart';
 import 'store_details_screen.dart';
+import '../../widgets/app_icon.dart';
 
 typedef StoreMap = Map<String, dynamic>;
 
@@ -55,14 +58,18 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
     return fallback;
   }
 
-  Future<void> _fetchStores() async {
+  Future<void> _fetchStores({bool silent = false}) async {
     if (!mounted) return;
     final requestId = ++_fetchRequestId;
 
-    setState(() {
-      _isLoading = true;
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    } else {
       _error = null;
-    });
+    }
 
     try {
       final client = ref.read(supabaseClientProvider);
@@ -112,6 +119,7 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
   @override
   Widget build(BuildContext context) {
     final stores = _filteredStores;
+    final strings = ref.watch(appStringsProvider);
     final info = ResponsiveInfo.of(context);
     final hPad = info.horizontalPadding;
 
@@ -121,26 +129,13 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
         // Header
         Padding(
           padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Nearby Stores',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+          child: Text(
+            strings.get('nearby_stores'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
-              ),
-              const SizedBox(width: 8),
-              EditorialSquircleButton(
-                icon: Icons.refresh_rounded,
-                size: 42,
-                tooltip: 'Refresh stores',
-                onTap: _isLoading ? null : _fetchStores,
-              ),
-            ],
           ),
         ),
 
@@ -153,15 +148,15 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
               setState(() => _searchQuery = value.trim().toLowerCase());
             },
             decoration: InputDecoration(
-              hintText: 'Search store name or area...',
+              hintText: strings.get('search_store_placeholder'),
               hintStyle: const TextStyle(color: AppColors.mutedSlate),
-              prefixIcon: const Icon(
-                Icons.search_rounded,
+              prefixIcon: const AppIcon(
+                AppIconGlyph.search,
                 color: AppColors.darkNavy,
               ),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
+                      icon: const AppIcon(AppIconGlyph.close, size: 20),
                       onPressed: () {
                         _searchController.clear();
                         setState(() => _searchQuery = '');
@@ -238,9 +233,7 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
         Expanded(
           child: _isLoading
               ? const Center(
-                  child: CircularProgressIndicator(
-                    color: AppColors.primaryMaroon,
-                  ),
+                  child: AppLoader(size: 56),
                 )
               : _error != null
                   ? Center(
@@ -285,8 +278,8 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
                                     color: AppColors.lightPinkBlush,
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(
-                                    Icons.storefront_rounded,
+                                  child: const AppIcon(
+                                    AppIconGlyph.shopWindow,
                                     color: AppColors.primaryMaroon,
                                     size: 30,
                                   ),
@@ -322,9 +315,8 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
                             ),
                           ),
                         )
-                      : RefreshIndicator(
-                          color: AppColors.primaryMaroon,
-                          onRefresh: _fetchStores,
+                      : AppPullToRefresh(
+                          onRefresh: () => _fetchStores(silent: true),
                           child: ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: EdgeInsets.fromLTRB(
@@ -400,8 +392,8 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
                                             borderRadius:
                                                 BorderRadius.circular(14),
                                           ),
-                                          child: const Icon(
-                                            Icons.store_rounded,
+                                          child: const AppIcon(
+                                            AppIconGlyph.shop,
                                             color: AppColors.primaryMaroon,
                                           ),
                                         ),
@@ -437,8 +429,8 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
                                           ],
                                         ),
                                       ),
-                                      const Icon(
-                                        Icons.chevron_right_rounded,
+                                      const AppIcon(
+                                        AppIconGlyph.chevronRight,
                                         color: AppColors.mutedSlate,
                                       ),
                                     ],
@@ -467,7 +459,7 @@ class _NearbyStoresScreenState extends ConsumerState<NearbyStoresScreen> {
                       )
                     : null,
                 emptyDetailPlaceholder: const MasterDetailPlaceholder(
-                  icon: Icons.storefront_rounded,
+                  icon: AppIconGlyph.shopWindow,
                   title: 'Select a Marawi store',
                   subtitle:
                       'Choose any store on the left to inspect its GPS pin, distance, and live product inventory.',

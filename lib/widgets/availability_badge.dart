@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_colors.dart';
 import '../models/app_enums.dart';
+import 'app_icon.dart';
 
 class AvailabilityBadge extends StatelessWidget {
   final AvailabilityStatus status;
@@ -16,26 +17,26 @@ class AvailabilityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color fg, Color bg, IconData icon) = switch (status) {
+    final (Color fg, Color bg, AppIconGlyph icon) = switch (status) {
       AvailabilityStatus.inStock => (
           AppColors.inStockGreen,
           AppColors.inStockBg,
-          Icons.check_circle_outline,
+          AppIconGlyph.checkCircle,
         ),
       AvailabilityStatus.lowStock => (
           AppColors.lowStockAmber,
           AppColors.lowStockBg,
-          Icons.warning_amber_rounded,
+          AppIconGlyph.warning,
         ),
       AvailabilityStatus.outOfStock => (
           AppColors.outOfStockRed,
           AppColors.outOfStockBg,
-          Icons.cancel_outlined,
+          AppIconGlyph.cancelCircle,
         ),
       _ => (
           AppColors.unverifiedSlate,
           AppColors.unverifiedBg,
-          Icons.help_outline_rounded,
+          AppIconGlyph.helpCircle,
         ),
     };
 
@@ -61,7 +62,7 @@ class AvailabilityBadge extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 14, color: fg),
+                AppIcon(icon, size: 14, color: fg),
                 const SizedBox(width: 4),
                 Text(
                   primaryText,
@@ -88,8 +89,8 @@ class AvailabilityBadge extends StatelessWidget {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.history_toggle_off,
+                  AppIcon(
+                    AppIconGlyph.history,
                     size: 13,
                     color: AppColors.lowStockAmber,
                   ),

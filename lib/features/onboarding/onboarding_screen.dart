@@ -4,6 +4,7 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../routing/route_names.dart';
 import '../../widgets/marketfind_logo.dart';
+import '../../widgets/app_icon.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -18,19 +19,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   static const _slides = [
     (
-      icon: Icons.search_rounded,
+      icon: AppIconGlyph.search,
       title: 'Find Products Around MSU & Marawi',
       subtitle:
           'Search local stores without walking from shop to shop across campus and nearby barangays.',
     ),
     (
-      icon: Icons.compare_arrows_rounded,
+      icon: AppIconGlyph.compareArrows,
       title: 'Compare Real Store Prices',
       subtitle:
           'See transparent prices, distance from your location, and latest merchant stock updates side by side.',
     ),
     (
-      icon: Icons.store_mall_directory_rounded,
+      icon: AppIconGlyph.shop,
       title: 'Connect With Local Merchants',
       subtitle:
           'Get directions directly to participating Marawi stores or register your business to list products.',
@@ -90,7 +91,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         color: AppColors.lightPinkBlush,
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(
+                      child: AppIcon(
                         slide.icon,
                         size: compactVertical ? 34 : 48,
                         color: AppColors.primaryMaroon,

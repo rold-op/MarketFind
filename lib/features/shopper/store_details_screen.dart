@@ -16,6 +16,9 @@ import '../../util/formatters.dart';
 import '../../widgets/availability_badge.dart';
 import '../../widgets/product_image_view.dart';
 import '../../widgets/state_views.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_pull_to_refresh.dart';
+import '../../widgets/app_snack_bar.dart';
 
 final _storeWithProductsProvider = FutureProvider.autoDispose
     .family<_StoreBundle, String>((ref, storeId) async {
@@ -219,13 +222,9 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
         ClipboardData(text: googleMapsDirections.toString()),
       );
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Walking directions link copied for $storeName (${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)})',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
+      AppSnackBar.info(
+        context,
+        'Walking directions link copied for $storeName (${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)})',
       );
     }
   }
@@ -239,11 +238,9 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
     final coordsText = '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}';
     await Clipboard.setData(ClipboardData(text: coordsText));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Copied GPS pin for $storeName: $coordsText'),
-        behavior: SnackBarBehavior.floating,
-      ),
+    AppSnackBar.success(
+      context,
+      'Copied GPS pin for $storeName: $coordsText',
     );
   }
 
@@ -277,6 +274,8 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
         child: ResponsiveContentContainer(
           maxWidth: 1200,
           child: storeDetailAsync.when(
+            skipLoadingOnRefresh: true,
+            skipLoadingOnReload: true,
             loading: () => const LoadingStateView(
                 message: 'Loading store info & inventory...'),
             error: (err, _) => ErrorStateView(
@@ -300,14 +299,16 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                   ? '${distMeters.round()} m away'
                   : '${(distMeters / 1000).toStringAsFixed(2)} km away';
 
-              return RefreshIndicator(
-                color: AppColors.primaryMaroon,
+              return AppPullToRefresh(
                 onRefresh: () async {
-                  ref.invalidate(_storeWithProductsProvider(widget.storeId));
-                  await ref
-                      .read(_storeWithProductsProvider(widget.storeId).future);
+                  try {
+                    final _ = await ref.refresh(
+                      _storeWithProductsProvider(widget.storeId).future,
+                    );
+                  } catch (_) {}
                 },
                 child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 40),
               children: [
                 _StoreHeaderCard(
@@ -355,10 +356,10 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                   decoration: InputDecoration(
                     hintText:
                         'Search items, brands, or categories in this store...',
-                    prefixIcon: const Icon(Icons.search_rounded),
+                    prefixIcon: const AppIcon(AppIconGlyph.search),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.close_rounded),
+                            icon: const AppIcon(AppIconGlyph.close),
                             onPressed: () {
                               _searchController.clear();
                               setState(() => _searchQuery = '');
@@ -370,14 +371,14 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                 const SizedBox(height: 14),
                 if (bundle.items.isEmpty)
                   const EmptyStateView(
-                    icon: Icons.inventory_2_outlined,
+                    icon: AppIconGlyph.inventory,
                     title: 'No Active Products Yet',
                     subtitle:
                         'This merchant has not published any active listings yet.',
                   )
                 else if (filteredItems.isEmpty)
                   EmptyStateView(
-                    icon: Icons.filter_alt_off_rounded,
+                    icon: AppIconGlyph.filterOff,
                     title: 'No Matching Items',
                     subtitle:
                         'Try clearing your search or turning off "In Stock Only".',
@@ -452,15 +453,34 @@ class _StoreHeaderCard extends StatelessWidget {
               Container(
                 width: 56,
                 height: 56,
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  color: AppColors.lightPinkBlush,
+                  color: (store.logoUrl != null && store.logoUrl!.isNotEmpty)
+                      ? AppColors.pureWhite
+                      : AppColors.lightPinkBlush,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Icon(
-                  Icons.storefront_rounded,
-                  color: AppColors.primaryMaroon,
-                  size: 28,
-                ),
+                alignment: Alignment.center,
+                child: (store.logoUrl != null && store.logoUrl!.isNotEmpty)
+                    ? Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Image.network(
+                          store.logoUrl!,
+                          width: 56,
+                          height: 56,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const AppIcon(
+                            AppIconGlyph.shopWindow,
+                            color: AppColors.primaryMaroon,
+                            size: 28,
+                          ),
+                        ),
+                      )
+                    : const AppIcon(
+                        AppIconGlyph.shopWindow,
+                        color: AppColors.primaryMaroon,
+                        size: 28,
+                      ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -509,7 +529,7 @@ class _StoreHeaderCard extends StatelessWidget {
           const Divider(height: 1),
           const SizedBox(height: 12),
           _StoreInfoRow(
-            icon: Icons.location_on_rounded,
+            icon: AppIconGlyph.locationPinSolid,
             iconColor: AppColors.primaryMaroon,
             label: '${store.addressLine}, Brgy. ${store.barangay}',
             isBold: true,
@@ -517,14 +537,14 @@ class _StoreHeaderCard extends StatelessWidget {
           if (landmarkText != null) ...[
             const SizedBox(height: 8),
             _StoreInfoRow(
-              icon: Icons.flag_rounded,
+              icon: AppIconGlyph.flagSolid,
               iconColor: AppColors.mutedSlate,
               label: 'Landmark: $landmarkText',
             ),
           ],
           const SizedBox(height: 8),
           _StoreInfoRow(
-            icon: Icons.access_time_rounded,
+            icon: AppIconGlyph.clock,
             iconColor: AppColors.mutedSlate,
             label: 'Hours: ${hoursText ?? '8:00 AM - 6:00 PM'}',
           ),
@@ -537,8 +557,8 @@ class _StoreHeaderCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(
-                  Icons.my_location_rounded,
+                const AppIcon(
+                  AppIconGlyph.gps,
                   size: 18,
                   color: AppColors.primaryMaroon,
                 ),
@@ -562,8 +582,8 @@ class _StoreHeaderCard extends StatelessWidget {
                 IconButton(
                   tooltip: 'Copy GPS coordinates',
                   onPressed: onCopyPin,
-                  icon: const Icon(
-                    Icons.copy_rounded,
+                  icon: const AppIcon(
+                    AppIconGlyph.copy,
                     size: 18,
                     color: AppColors.darkNavy,
                   ),
@@ -574,7 +594,7 @@ class _StoreHeaderCard extends StatelessWidget {
           const SizedBox(height: 14),
           ElevatedButton.icon(
             onPressed: onNavigate,
-            icon: const Icon(Icons.directions_walk_rounded),
+            icon: const AppIcon(AppIconGlyph.walking),
             label: const Text('Get Walking Directions'),
           ),
         ],
@@ -584,7 +604,7 @@ class _StoreHeaderCard extends StatelessWidget {
 }
 
 class _StoreInfoRow extends StatelessWidget {
-  final IconData icon;
+  final AppIconGlyph icon;
   final Color iconColor;
   final String label;
   final bool isBold;
@@ -601,7 +621,7 @@ class _StoreInfoRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: iconColor),
+        AppIcon(icon, size: 18, color: iconColor),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -698,8 +718,8 @@ class _StoreProductTile extends StatelessWidget {
                   ),
                   if (onTap != null) ...[
                     const SizedBox(height: 4),
-                    const Icon(
-                      Icons.chevron_right_rounded,
+                    const AppIcon(
+                      AppIconGlyph.chevronRight,
                       size: 18,
                       color: AppColors.mutedSlate,
                     ),

@@ -1,41 +1,27 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/responsive/responsive_layout.dart';
-import '../../core/theme/app_colors.dart';
+import '../../l10n/locale_controller.dart';
+import '../../widgets/animated_section_switcher.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/marketfind_logo.dart';
 import 'merchant_dashboard_screen.dart';
 import 'merchant_inventory_screen.dart';
 import 'merchant_profile_screen.dart';
 
-class MerchantShellScreen extends StatefulWidget {
+class MerchantShellScreen extends ConsumerStatefulWidget {
   const MerchantShellScreen({super.key});
 
   @override
-  State<MerchantShellScreen> createState() => _MerchantShellScreenState();
+  ConsumerState<MerchantShellScreen> createState() =>
+      _MerchantShellScreenState();
 }
 
-class _MerchantShellScreenState extends State<MerchantShellScreen> {
-  static const List<AdaptiveNavDestination> _destinations = [
-    AdaptiveNavDestination(
-      icon: Icons.dashboard_outlined,
-      activeIcon: Icons.dashboard_rounded,
-      label: 'Dashboard',
-    ),
-    AdaptiveNavDestination(
-      icon: Icons.inventory_2_outlined,
-      activeIcon: Icons.inventory_2_rounded,
-      label: 'Inventory',
-    ),
-    AdaptiveNavDestination(
-      icon: Icons.person_outline_rounded,
-      activeIcon: Icons.person_rounded,
-      label: 'Profile',
-    ),
-  ];
-
+class _MerchantShellScreenState extends ConsumerState<MerchantShellScreen> {
   int _currentIndex = 0;
 
   void _switchTab(int index) {
-    if (index < 0 || index >= _destinations.length || index == _currentIndex) {
+    if (index < 0 || index >= 3 || index == _currentIndex) {
       return;
     }
     setState(() => _currentIndex = index);
@@ -43,9 +29,25 @@ class _MerchantShellScreenState extends State<MerchantShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final barColor = isDark ? const Color(0xFF18161C) : AppColors.pureWhite;
+    final strings = ref.watch(appStringsProvider);
     final info = ResponsiveInfo.of(context);
+    final destinations = [
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.dashboard,
+        activeIcon: AppIconGlyph.dashboardActive,
+        label: strings.get('dashboard'),
+      ),
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.inventory,
+        activeIcon: AppIconGlyph.inventoryActive,
+        label: strings.get('inventory'),
+      ),
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.person,
+        activeIcon: AppIconGlyph.personActive,
+        label: strings.profile,
+      ),
+    ];
 
     return PopScope(
       canPop: _currentIndex == 0,
@@ -57,20 +59,13 @@ class _MerchantShellScreenState extends State<MerchantShellScreen> {
       child: ResponsiveAdaptiveScaffold(
         selectedIndex: _currentIndex,
         onDestinationSelected: _switchTab,
-        destinations: _destinations,
-        appBar: info.useBottomNav
-            ? AppBar(
-                backgroundColor: barColor,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                automaticallyImplyLeading: false,
-                title: const MarketFindLogo(iconSize: 22),
-              )
-            : null,
+        destinations: destinations,
+        useFloatingPillBottomBar: true,
+        extendBodyOnCompact: true,
         brandHeader: info.usePersistentDrawer || info.width >= 960
             ? const MarketFindLogo(iconSize: 22)
             : const MarketFindLogo(iconSize: 24, showWordmark: false),
-        body: IndexedStack(
+        body: AnimatedSectionStack(
           index: _currentIndex,
           children: [
             MerchantDashboardScreen(onSwitchTab: _switchTab),

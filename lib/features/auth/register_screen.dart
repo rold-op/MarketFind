@@ -9,7 +9,10 @@ import '../../core/theme/app_colors.dart';
 import '../../models/app_enums.dart';
 import '../../providers/app_providers.dart';
 import '../../util/validators.dart';
+import '../../widgets/app_loader.dart';
+import '../../widgets/app_snack_bar.dart';
 import '../../widgets/marketfind_logo.dart';
+import '../../widgets/app_icon.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -367,12 +370,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
       _currentStep = 2;
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Account verified! Welcome to MARKETFind.'),
-        backgroundColor: AppColors.inStockGreen,
-        behavior: SnackBarBehavior.floating,
-      ),
+    AppSnackBar.success(
+      context,
+      'Account verified! Welcome to MARKETFind.',
     );
 
     await Future.delayed(const Duration(milliseconds: 900));
@@ -411,7 +411,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                 context.go('/login');
               }
             },
-            icon: const Icon(Icons.arrow_back_rounded, size: 20),
+            icon: const AppIcon(AppIconGlyph.arrowBack, size: 20),
             style: IconButton.styleFrom(
               backgroundColor: AppColors.softSurface,
               shape: RoundedRectangleBorder(
@@ -540,7 +540,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
             children: [
               Expanded(
                 child: _RoleSelectorCard(
-                  icon: Icons.shopping_bag_outlined,
+                  icon: AppIconGlyph.shoppingBag,
                   title: 'Shopper',
                   subtitle: 'Compare prices',
                   selected: _selectedRole == UserRole.shopper,
@@ -550,7 +550,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
               const SizedBox(width: 12),
               Expanded(
                 child: _RoleSelectorCard(
-                  icon: Icons.storefront_outlined,
+                  icon: AppIconGlyph.shop,
                   title: 'Merchant',
                   subtitle: 'List store & GPS',
                   selected: _selectedRole == UserRole.merchant,
@@ -570,7 +570,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
             decoration: const InputDecoration(
               labelText: 'Full Name',
               hintText: 'Juan Dela Cruz',
-              prefixIcon: Icon(Icons.person_outline_rounded),
+              prefixIcon: AppIcon(AppIconGlyph.person),
             ),
           ),
           const SizedBox(height: 12),
@@ -584,7 +584,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
             decoration: const InputDecoration(
               labelText: 'Email Address',
               hintText: 'you@domain.com',
-              prefixIcon: Icon(Icons.mail_outline_rounded),
+              prefixIcon: AppIcon(AppIconGlyph.mail),
             ),
           ),
           const SizedBox(height: 12),
@@ -595,7 +595,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
             decoration: const InputDecoration(
               labelText: 'Mobile Number (Optional)',
               hintText: '0917 123 4567',
-              prefixIcon: Icon(Icons.phone_iphone_rounded),
+              prefixIcon: AppIcon(AppIconGlyph.smartphone),
             ),
           ),
           const SizedBox(height: 12),
@@ -610,12 +610,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                 : null,
             decoration: InputDecoration(
               labelText: 'Password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              prefixIcon: const AppIcon(AppIconGlyph.lock),
               suffixIcon: IconButton(
-                icon: Icon(
+                icon: AppIcon(
                   _obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? AppIconGlyph.visibility
+                      : AppIconGlyph.visibilityOff,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
@@ -659,13 +659,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
               ),
             ),
             child: _submitting
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: AppColors.pureWhite,
-                    ),
+                ? const AppLoader(
+                    size: 24,
+                    color: AppColors.pureWhite,
                   )
                 : const Text('Send 6-Digit Verification Code'),
           ),
@@ -687,8 +683,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
               color: AppColors.lightPinkBlush,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Icon(
-              Icons.mark_email_unread_rounded,
+            child: const AppIcon(
+              AppIconGlyph.mailUnread,
               color: AppColors.primaryMaroon,
               size: 32,
             ),
@@ -795,13 +791,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
             ),
           ),
           child: _submitting
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: AppColors.pureWhite,
-                  ),
+              ? const AppLoader(
+                  size: 24,
+                  color: AppColors.pureWhite,
                 )
               : const Text(
                   'Verify & Activate Account',
@@ -857,8 +849,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
               color: AppColors.inStockBg,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.check_rounded,
+            child: const AppIcon(
+              AppIconGlyph.check,
               color: AppColors.inStockGreen,
               size: 40,
             ),
@@ -928,7 +920,7 @@ class _StepProgressHeader extends StatelessWidget {
 }
 
 class _RoleSelectorCard extends StatelessWidget {
-  final IconData icon;
+  final AppIconGlyph icon;
   final String title;
   final String subtitle;
   final bool selected;
@@ -964,7 +956,7 @@ class _RoleSelectorCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
+                AppIcon(
                   icon,
                   size: 22,
                   color:
@@ -972,8 +964,8 @@ class _RoleSelectorCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 if (selected)
-                  const Icon(
-                    Icons.check_circle_rounded,
+                  const AppIcon(
+                    AppIconGlyph.checkCircleSolid,
                     size: 18,
                     color: AppColors.primaryMaroon,
                   ),
@@ -1033,10 +1025,10 @@ class _StatusAlertBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
+          AppIcon(
             isError
-                ? Icons.error_outline_rounded
-                : Icons.check_circle_outline_rounded,
+                ? AppIconGlyph.errorCircle
+                : AppIconGlyph.checkCircle,
             size: 18,
             color: accentColor,
           ),
