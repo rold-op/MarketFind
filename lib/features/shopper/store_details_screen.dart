@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
@@ -12,6 +11,7 @@ import '../../models/app_enums.dart';
 import '../../models/store_model.dart';
 import '../../providers/app_providers.dart';
 import '../../routing/route_names.dart';
+import '../../services/open_route_service.dart';
 import '../../util/formatters.dart';
 import '../../widgets/availability_badge.dart';
 import '../../widgets/product_image_view.dart';
@@ -19,6 +19,7 @@ import '../../widgets/state_views.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_pull_to_refresh.dart';
 import '../../widgets/app_snack_bar.dart';
+import 'widgets/product_store_route_map.dart';
 
 final _storeWithProductsProvider = FutureProvider.autoDispose
     .family<_StoreBundle, String>((ref, storeId) async {
@@ -200,31 +201,26 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
     required double lat,
     required double lng,
     required String storeName,
+    double? originLat,
+    double? originLng,
   }) async {
-    final googleMapsDirections = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=walking',
+    final result = await OpenRouteService.launchExternalNavigation(
+      destLat: lat,
+      destLng: lng,
+      label: storeName,
+      originLat: originLat,
+      originLng: originLng,
+      mode: RouteTravelMode.walking,
     );
 
-    var launched = false;
-    try {
-      if (await canLaunchUrl(googleMapsDirections)) {
-        launched = await launchUrl(
-          googleMapsDirections,
-          mode: LaunchMode.externalApplication,
-        );
-      }
-    } catch (_) {
-      launched = false;
-    }
-
-    if (!launched) {
+    if (!result.launched) {
       await Clipboard.setData(
-        ClipboardData(text: googleMapsDirections.toString()),
+        ClipboardData(text: result.fallbackUri.toString()),
       );
       if (!context.mounted) return;
       AppSnackBar.info(
         context,
-        'Walking directions link copied for $storeName (${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)})',
+        'OpenStreetMap directions link copied for $storeName (${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)})',
       );
     }
   }
@@ -321,6 +317,8 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                     lat: store.latitude,
                     lng: store.longitude,
                     storeName: store.name,
+                    originLat: shopperCoords.latitude,
+                    originLng: shopperCoords.longitude,
                   ),
                   onCopyPin: () => _copyCoordinates(
                     context,
@@ -328,6 +326,15 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                     lng: store.longitude,
                     storeName: store.name,
                   ),
+                ),
+                const SizedBox(height: 18),
+                ProductStoreRouteMap(
+                  storeName: store.name,
+                  storeAddress: '${store.addressLine}, Brgy. ${store.barangay}',
+                  storeLatitude: store.latitude,
+                  storeLongitude: store.longitude,
+                  fallbackOriginLatitude: shopperCoords.latitude,
+                  fallbackOriginLongitude: shopperCoords.longitude,
                 ),
                 const SizedBox(height: 22),
                 Row(
@@ -594,8 +601,8 @@ class _StoreHeaderCard extends StatelessWidget {
           const SizedBox(height: 14),
           ElevatedButton.icon(
             onPressed: onNavigate,
-            icon: const AppIcon(AppIconGlyph.walking),
-            label: const Text('Get Walking Directions'),
+            icon: const AppIcon(AppIconGlyph.nearMe),
+            label: const Text('Start Navigation'),
           ),
         ],
       ),

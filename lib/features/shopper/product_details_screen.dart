@@ -836,12 +836,19 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               const SizedBox(height: 24),
 
               // 4. Interactive Map & Turn-by-Turn Store Directions
-              ProductStoreRouteMap(
-                key: ValueKey('route-map-${selectedListing.storeId}'),
-                storeName: selectedListing.storeName,
-                storeAddress: selectedListing.formattedAddress,
-                storeLatitude: selectedListing.latitude,
-                storeLongitude: selectedListing.longitude,
+              Builder(
+                builder: (context) {
+                  final buyerCoords = ref.watch(selectedLocationProvider);
+                  return ProductStoreRouteMap(
+                    key: ValueKey('route-map-${selectedListing.storeId}'),
+                    storeName: selectedListing.storeName,
+                    storeAddress: selectedListing.formattedAddress,
+                    storeLatitude: selectedListing.latitude,
+                    storeLongitude: selectedListing.longitude,
+                    fallbackOriginLatitude: buyerCoords.latitude,
+                    fallbackOriginLongitude: buyerCoords.longitude,
+                  );
+                },
               ),
             ] else ...[
               Container(

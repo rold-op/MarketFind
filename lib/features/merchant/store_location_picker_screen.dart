@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' hide Path;
 import '../../core/theme/app_colors.dart';
 import '../../providers/app_providers.dart';
+import '../../services/open_route_service.dart';
 import '../../widgets/app_loader.dart';
 import '../../widgets/app_snack_bar.dart';
 import '../../widgets/app_icon.dart';
@@ -336,37 +337,13 @@ class _StoreLocationPickerScreenState
     _lastGeocodedPoint = point;
     setState(() => _loadingAddress = true);
 
-    try {
-      final uri = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse'
-        '?format=jsonv2&lat=${point.latitude}&lon=${point.longitude}&zoom=18&addressdetails=1',
-      );
-      final res = await http.get(
-        uri,
-        headers: {'User-Agent': 'MARKETFind-App/1.0'},
-      ).timeout(const Duration(seconds: 8));
-
-      if (!mounted || requestId != _geocodeRequestId) return;
-
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body) as Map<String, dynamic>;
-        final displayName = (data['display_name'] as String?)?.trim();
-        setState(() {
-          _resolvedAddress = (displayName != null && displayName.isNotEmpty)
-              ? displayName
-              : '${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}';
-          _loadingAddress = false;
-        });
-        return;
-      }
-    } catch (_) {
-      // Fallback to coordinates if offline
-    }
-
+    final displayName = await OpenRouteService.reverseGeocode(point);
     if (!mounted || requestId != _geocodeRequestId) return;
+
     setState(() {
-      _resolvedAddress =
-          '${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}';
+      _resolvedAddress = (displayName != null && displayName.isNotEmpty)
+          ? displayName
+          : '${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}';
       _loadingAddress = false;
     });
   }
@@ -417,7 +394,7 @@ class _StoreLocationPickerScreenState
                 urlTemplate: _tileUrl,
                 maxNativeZoom: _maxNativeZoom,
                 maxZoom: 19,
-                userAgentPackageName: 'com.marketfind.app',
+                userAgentPackageName: OpenRouteService.userAgentPackageName,
               ),
 
               // Real-scale GPS Accuracy Halo
@@ -446,6 +423,28 @@ class _StoreLocationPickerScreenState
                     child: _AvatarPinMarker(avatarUrl: avatarUrl),
                   ),
                 ],
+              ),
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cardColor.withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    OpenRouteService.osmAttribution,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.mutedSlate,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

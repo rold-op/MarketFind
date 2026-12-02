@@ -206,29 +206,30 @@ void main() {
     expect(find.text('In Stock: 24 available'), findsOneWidget);
     expect(find.textContaining('High-resolution LCD'), findsOneWidget);
 
-    // Store profile & aligned View Store button
-    expect(find.text('MSU Campus Bookstore'), findsOneWidget);
+    // Store profile, map store callout & aligned View Store button
+    expect(find.text('MSU Campus Bookstore'), findsAtLeastNWidgets(1));
     expect(find.text('Open Hours: 8:00 AM - 6:00 PM'), findsOneWidget);
     expect(find.text('View Store'), findsOneWidget);
 
     // Interactive map section & Get Direction CTA
     expect(find.text('Location & Directions'), findsOneWidget);
     expect(find.text('Get Direction'), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is PolylineLayer), findsNothing);
+    expect(find.byType(RoutePathLayer), findsNothing);
 
-    // Tapping Get Direction draws the live route polyline directly on the map
+    // Tapping Get Direction draws the continuous solid road path directly on the map
     await tester.ensureVisible(find.text('Get Direction'));
     await tester.pump();
     await tester.tap(find.text('Get Direction'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byWidgetPredicate((w) => w is PolylineLayer), findsOneWidget);
+    expect(find.byType(RoutePathLayer), findsOneWidget);
     expect(find.text('You'), findsOneWidget);
-    expect(find.text('Store'), findsOneWidget);
+    expect(find.text('MSU Campus Bookstore'), findsAtLeastNWidgets(2));
     expect(find.text('Route to MSU Campus Bookstore'), findsOneWidget);
     expect(find.text('Drive'), findsOneWidget);
     expect(find.text('Walk'), findsOneWidget);
+    expect(find.text('Start Navigation'), findsOneWidget);
     expect(find.text('Full-Screen Route'), findsOneWidget);
     expect(find.text('Clear'), findsOneWidget);
 

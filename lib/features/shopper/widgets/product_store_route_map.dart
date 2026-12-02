@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math' as math;
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../services/open_route_service.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/app_loader.dart';
 import '../../../widgets/app_snack_bar.dart';
@@ -23,119 +22,35 @@ enum _LocationAccessState {
   serviceDisabled,
 }
 
-enum _TravelMode {
-  driving('Drive', 'driving', 'routed-car'),
-  walking('Walk', 'foot', 'routed-foot');
+/// Decodes an OSRM encoded polyline string (precision 1e5) into [LatLng] points.
+List<LatLng> decodeEncodedPolyline(String encoded, {int precision = 5}) =>
+    CoordinateGuard.decodeEncodedPolyline(encoded);
 
-  final String label;
-  final String osrmProfile;
-  final String osmDeProfile;
-
-  const _TravelMode(this.label, this.osrmProfile, this.osmDeProfile);
+AppIconGlyph _maneuverIconFor(RouteManeuverStep step) {
+  switch (step.maneuverType) {
+    case 'arrive':
+      return AppIconGlyph.locationPinSolid;
+    case 'depart':
+      return AppIconGlyph.gps;
+    case 'roundabout':
+    case 'rotary':
+      return AppIconGlyph.restart;
+    case 'turn':
+    case 'end of road':
+    case 'fork':
+      if (step.modifier.contains('left')) return AppIconGlyph.arrowBack;
+      if (step.modifier.contains('right')) return AppIconGlyph.chevronRight;
+      return AppIconGlyph.nearMe;
+    default:
+      return AppIconGlyph.nearMe;
+  }
 }
 
-class _RouteStep {
-  final String instruction;
-  final double distanceMeters;
+/// Computes the exact 50% cumulative-distance geographic midpoint along a route path
+/// so the floating ETA + Distance callout sits cleanly on the route line.
+LatLng? _computeRouteMidpoint(List<LatLng> points) {
+  if (points.length < 2) return null;
 
-  const _RouteStep({
-    required this.instruction,
-    required this.distanceMeters,
-  });
-}
-
-class _DirectionArrowMarkerData {
-  final LatLng point;
-  final double angleRadians;
-
-  const _DirectionArrowMarkerData({
-    required this.point,
-    required this.angleRadians,
-  });
-}
-
-/// Decodes a Google/OSRM encoded polyline string (precision 1e5) into [LatLng] points.
-List<LatLng> decodeEncodedPolyline(String encoded, {int precision = 5}) {
-  if (encoded.isEmpty) return const [];
-  final factor = math.pow(10, precision).toDouble();
-  final points = <LatLng>[];
-  var index = 0;
-  var lat = 0;
-  var lng = 0;
-
-  while (index < encoded.length) {
-    var shift = 0;
-    var result = 0;
-    int byte;
-    do {
-      if (index >= encoded.length) return points;
-      byte = encoded.codeUnitAt(index++) - 63;
-      result |= (byte & 0x1F) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    lat += (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
-
-    shift = 0;
-    result = 0;
-    do {
-      if (index >= encoded.length) return points;
-      byte = encoded.codeUnitAt(index++) - 63;
-      result |= (byte & 0x1F) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    lng += (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
-
-    points.add(LatLng(lat / factor, lng / factor));
-  }
-
-  return points;
-}
-
-String _formatOsrmStepInstruction(
-  Map<String, dynamic> step,
-  String storeName,
-) {
-  final maneuver = step['maneuver'];
-  final type = maneuver is Map<String, dynamic>
-      ? (maneuver['type']?.toString().trim().toLowerCase() ?? '')
-      : '';
-  final modifier = maneuver is Map<String, dynamic>
-      ? (maneuver['modifier']?.toString().trim().toLowerCase() ?? '')
-      : '';
-  final road = step['name']?.toString().trim() ?? '';
-  final onRoad = road.isNotEmpty ? ' onto $road' : '';
-
-  if (type == 'arrive') {
-    return 'Arrive at $storeName';
-  }
-  if (type == 'depart') {
-    final dir = modifier.isNotEmpty ? ' $modifier' : '';
-    return road.isNotEmpty ? 'Head$dir on $road' : 'Start heading$dir';
-  }
-  if (type == 'turn' || type == 'end of road' || type == 'fork') {
-    final modLabel = modifier.isNotEmpty ? modifier : 'ahead';
-    return 'Turn $modLabel$onRoad';
-  }
-  if (type == 'roundabout' || type == 'rotary') {
-    return 'Take the roundabout$onRoad';
-  }
-  if (type == 'continue' || type == 'new name') {
-    return road.isNotEmpty ? 'Continue on $road' : 'Continue straight';
-  }
-  if (modifier.isNotEmpty) {
-    return 'Keep $modifier$onRoad';
-  }
-  return road.isNotEmpty ? 'Follow $road' : 'Continue along route';
-}
-
-/// Computes evenly spaced directional arrow markers along a route polyline.
-List<_DirectionArrowMarkerData> _computeRouteArrows(
-  List<LatLng> points, {
-  int maxArrows = 5,
-}) {
-  if (points.length < 2) return const [];
-
-  // Build cumulative distance along route so arrows are evenly spaced visually
   final cumulative = <double>[0.0];
   var total = 0.0;
   for (var i = 1; i < points.length; i++) {
@@ -148,193 +63,31 @@ List<_DirectionArrowMarkerData> _computeRouteArrows(
     total += seg;
     cumulative.add(total);
   }
-  if (total <= 10) return const [];
-
-  final count = total < 400
-      ? 1
-      : total < 1500
-          ? 2
-          : total < 8000
-              ? 3
-              : maxArrows;
-  final arrows = <_DirectionArrowMarkerData>[];
-
-  for (var k = 1; k <= count; k++) {
-    final targetDist = total * (k / (count + 1));
-    var segIdx = 0;
-    for (var i = 1; i < cumulative.length; i++) {
-      if (cumulative[i] >= targetDist) {
-        segIdx = i - 1;
-        break;
-      }
-    }
-    final a = points[segIdx];
-    final b = points[(segIdx + 1).clamp(0, points.length - 1)];
-    final segStart = cumulative[segIdx];
-    final segLen = cumulative[segIdx + 1] - segStart;
-    final t = segLen > 0 ? ((targetDist - segStart) / segLen).clamp(0.0, 1.0) : 0.5;
-
-    final midLat = a.latitude + (b.latitude - a.latitude) * t;
-    final midLng = a.longitude + (b.longitude - a.longitude) * t;
-
-    // Bearing angle in screen coordinates (east = +x, south = +y)
-    final cosLat = math.cos(midLat * math.pi / 180.0);
-    final dx = (b.longitude - a.longitude) * cosLat;
-    final dy = -(b.latitude - a.latitude);
-    final angle = math.atan2(dy, dx);
-
-    arrows.add(
-      _DirectionArrowMarkerData(
-        point: LatLng(midLat, midLng),
-        angleRadians: angle,
-      ),
+  if (total <= 10) {
+    return LatLng(
+      (points.first.latitude + points.last.latitude) / 2,
+      (points.first.longitude + points.last.longitude) / 2,
     );
   }
-  return arrows;
-}
 
-class _FetchedRoutePayload {
-  final List<LatLng> points;
-  final double distanceMeters;
-  final double? durationSeconds;
-  final List<_RouteStep> steps;
-  final bool isRoadSnapped;
-
-  const _FetchedRoutePayload({
-    required this.points,
-    required this.distanceMeters,
-    required this.durationSeconds,
-    required this.steps,
-    required this.isRoadSnapped,
-  });
-}
-
-Future<_FetchedRoutePayload> _requestOsrmRoute({
-  required LatLng origin,
-  required LatLng destination,
-  required _TravelMode mode,
-  required String storeName,
-}) async {
-  final fallbackDistance = Geolocator.distanceBetween(
-    origin.latitude,
-    origin.longitude,
-    destination.latitude,
-    destination.longitude,
-  );
-  final fallbackSteps = <_RouteStep>[
-    _RouteStep(
-      instruction: 'Head toward $storeName',
-      distanceMeters: fallbackDistance,
-    ),
-    _RouteStep(
-      instruction: 'Arrive at $storeName',
-      distanceMeters: 0,
-    ),
-  ];
-
-  final coordPath =
-      '${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}';
-
-  // Compact polyline5 encoding keeps even 300km routes under ~400 bytes
-  final endpoints = <Uri>[
-    Uri.parse(
-      'https://router.project-osrm.org/route/v1/${mode.osrmProfile}/$coordPath'
-      '?overview=simplified&geometries=polyline&steps=true',
-    ),
-    Uri.parse(
-      'https://routing.openstreetmap.de/${mode.osmDeProfile}/route/v1/${mode.osrmProfile}/$coordPath'
-      '?overview=simplified&geometries=polyline&steps=true',
-    ),
-  ];
-
-  for (final uri in endpoints) {
-    try {
-      final response = await http
-          .get(uri, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 10));
-
-      if (response.statusCode != 200) continue;
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map<String, dynamic>) continue;
-      final routes = decoded['routes'];
-      if (routes is! List || routes.isEmpty) continue;
-      final primary = routes.first;
-      if (primary is! Map<String, dynamic>) continue;
-
-      final dist = (primary['distance'] as num?)?.toDouble();
-      final dur = (primary['duration'] as num?)?.toDouble();
-
-      List<LatLng> parsedPoints = const [];
-      final rawGeom = primary['geometry'];
-      if (rawGeom is String && rawGeom.isNotEmpty) {
-        parsedPoints = decodeEncodedPolyline(rawGeom);
-      } else if (rawGeom is Map<String, dynamic>) {
-        final rawCoords = rawGeom['coordinates'];
-        if (rawCoords is List && rawCoords.length >= 2) {
-          final pts = <LatLng>[];
-          for (final pair in rawCoords) {
-            if (pair is List && pair.length >= 2) {
-              final lng = (pair[0] as num?)?.toDouble();
-              final lat = (pair[1] as num?)?.toDouble();
-              if (lat != null && lng != null) pts.add(LatLng(lat, lng));
-            }
-          }
-          parsedPoints = pts;
-        }
-      }
-
-      if (parsedPoints.length < 2) continue;
-
-      // Ensure exact origin/destination endpoints are visually connected
-      final connectedPoints = <LatLng>[
-        origin,
-        ...parsedPoints,
-        destination,
-      ];
-
-      final parsedSteps = <_RouteStep>[];
-      final legs = primary['legs'];
-      if (legs is List && legs.isNotEmpty) {
-        final firstLeg = legs.first;
-        if (firstLeg is Map<String, dynamic>) {
-          final rawSteps = firstLeg['steps'];
-          if (rawSteps is List) {
-            for (final s in rawSteps) {
-              if (s is Map<String, dynamic>) {
-                final stepDist = (s['distance'] as num?)?.toDouble() ?? 0.0;
-                final instruction = _formatOsrmStepInstruction(s, storeName);
-                if (instruction.isNotEmpty) {
-                  parsedSteps.add(
-                    _RouteStep(
-                      instruction: instruction,
-                      distanceMeters: stepDist,
-                    ),
-                  );
-                }
-              }
-            }
-          }
-        }
-      }
-
-      return _FetchedRoutePayload(
-        points: connectedPoints,
-        distanceMeters: (dist != null && dist > 0) ? dist : fallbackDistance,
-        durationSeconds: (dur != null && dur > 0) ? dur : null,
-        steps: parsedSteps.isNotEmpty ? parsedSteps : fallbackSteps,
-        isRoadSnapped: true,
-      );
-    } catch (_) {
-      // Try next mirror endpoint
+  final halfDist = total * 0.5;
+  var segIdx = 0;
+  for (var i = 1; i < cumulative.length; i++) {
+    if (cumulative[i] >= halfDist) {
+      segIdx = i - 1;
+      break;
     }
   }
+  final a = points[segIdx];
+  final b = points[(segIdx + 1).clamp(0, points.length - 1)];
+  final segStart = cumulative[segIdx];
+  final segLen = cumulative[segIdx + 1] - segStart;
+  final t =
+      segLen > 0 ? ((halfDist - segStart) / segLen).clamp(0.0, 1.0) : 0.5;
 
-  return _FetchedRoutePayload(
-    points: [origin, destination],
-    distanceMeters: fallbackDistance,
-    durationSeconds: null,
-    steps: fallbackSteps,
-    isRoadSnapped: false,
+  return LatLng(
+    a.latitude + (b.latitude - a.latitude) * t,
+    a.longitude + (b.longitude - a.longitude) * t,
   );
 }
 
@@ -343,6 +96,8 @@ class ProductStoreRouteMap extends StatefulWidget {
   final String storeAddress;
   final double storeLatitude;
   final double storeLongitude;
+  final double? fallbackOriginLatitude;
+  final double? fallbackOriginLongitude;
 
   const ProductStoreRouteMap({
     super.key,
@@ -350,6 +105,8 @@ class ProductStoreRouteMap extends StatefulWidget {
     required this.storeAddress,
     required this.storeLatitude,
     required this.storeLongitude,
+    this.fallbackOriginLatitude,
+    this.fallbackOriginLongitude,
   });
 
   @override
@@ -363,22 +120,23 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
   bool _isPanEnabled = false;
   bool _isRouteActive = false;
   bool _showSteps = false;
-  _TravelMode _travelMode = _TravelMode.driving;
+  RouteTravelMode _travelMode = RouteTravelMode.driving;
   _LocationAccessState _locationState = _LocationAccessState.idle;
 
   LatLng? _userLatLng;
   List<LatLng> _routePoints = const [];
-  List<_DirectionArrowMarkerData> _routeArrows = const [];
-  List<_RouteStep> _routeSteps = const [];
+  LatLng? _routeMidpoint;
+  List<RouteManeuverStep> _routeSteps = const [];
   double? _routeDistanceMeters;
   double? _routeDurationSeconds;
   bool _isRoadSnapped = false;
   bool _isFetchingRoute = false;
+  String? _routeErrorMessage;
   int _routeRequestId = 0;
   int _routeVersion = 0;
 
   bool get _hasValidStoreCoords =>
-      widget.storeLatitude != 0.0 || widget.storeLongitude != 0.0;
+      CoordinateGuard.isValidPair(widget.storeLatitude, widget.storeLongitude);
 
   LatLng get _storeLatLng => LatLng(
         _hasValidStoreCoords
@@ -399,7 +157,7 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
       } else {
         setState(() {
           _routePoints = const [];
-          _routeArrows = const [];
+          _routeMidpoint = null;
           _routeSteps = const [];
           _routeDistanceMeters = null;
           _routeDurationSeconds = null;
@@ -507,8 +265,16 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
 
   Future<void> _displayRouteFromFallbackOrigin() async {
     if (!mounted) return;
-    var originLat = AppConstants.defaultLatitude;
-    var originLng = AppConstants.defaultLongitude;
+    final hasCustomFallback = CoordinateGuard.isValidPair(
+      widget.fallbackOriginLatitude,
+      widget.fallbackOriginLongitude,
+    );
+    var originLat = hasCustomFallback
+        ? widget.fallbackOriginLatitude!
+        : AppConstants.defaultLatitude;
+    var originLng = hasCustomFallback
+        ? widget.fallbackOriginLongitude!
+        : AppConstants.defaultLongitude;
     final dist = Geolocator.distanceBetween(
       originLat,
       originLng,
@@ -533,7 +299,7 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
   Future<void> _fetchRoute(
     LatLng origin,
     LatLng destination,
-    _TravelMode mode,
+    RouteTravelMode mode,
   ) async {
     final reqId = ++_routeRequestId;
     final directDistance = Geolocator.distanceBetween(
@@ -548,18 +314,27 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
     if (mounted) {
       setState(() {
         _isFetchingRoute = true;
+        _routeErrorMessage = null;
         if (_routePoints.length < 2) {
           _routePoints = immediatePoints;
-          _routeArrows = _computeRouteArrows(immediatePoints);
+          _routeMidpoint = _computeRouteMidpoint(immediatePoints);
           _routeDistanceMeters = directDistance;
           _routeSteps = [
-            _RouteStep(
+            RouteManeuverStep(
+              maneuverType: 'depart',
+              modifier: 'straight',
+              streetName: '',
               instruction: 'Head toward ${widget.storeName}',
               distanceMeters: directDistance,
+              location: origin,
             ),
-            _RouteStep(
+            RouteManeuverStep(
+              maneuverType: 'arrive',
+              modifier: '',
+              streetName: '',
               instruction: 'Arrive at ${widget.storeName}',
               distanceMeters: 0,
+              location: destination,
             ),
           ];
           _routeVersion++;
@@ -568,21 +343,22 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
       _fitCameraToScene();
     }
 
-    final payload = await _requestOsrmRoute(
+    final payload = await OpenRouteService.fetchRoute(
       origin: origin,
       destination: destination,
       mode: mode,
-      storeName: widget.storeName,
+      destinationLabel: widget.storeName,
     );
 
     if (!mounted || reqId != _routeRequestId) return;
     setState(() {
       _routePoints = payload.points;
-      _routeArrows = _computeRouteArrows(payload.points);
+      _routeMidpoint = _computeRouteMidpoint(payload.points);
       _routeSteps = payload.steps;
       _routeDistanceMeters = payload.distanceMeters;
       _routeDurationSeconds = payload.durationSeconds;
       _isRoadSnapped = payload.isRoadSnapped;
+      _routeErrorMessage = payload.errorMessage;
       _isFetchingRoute = false;
       _routeVersion++;
     });
@@ -595,21 +371,43 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
       _showSteps = false;
       _isPanEnabled = false;
       _routePoints = const [];
-      _routeArrows = const [];
+      _routeMidpoint = null;
       _routeSteps = const [];
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
       _isRoadSnapped = false;
+      _routeErrorMessage = null;
       _routeVersion++;
     });
     _fitCameraToScene();
   }
 
-  Future<void> _switchTravelMode(_TravelMode nextMode) async {
+  Future<void> _switchTravelMode(RouteTravelMode nextMode) async {
     if (_travelMode == nextMode) return;
     setState(() => _travelMode = nextMode);
     if (_isRouteActive && _userLatLng != null) {
       await _fetchRoute(_userLatLng!, _storeLatLng, nextMode);
+    }
+  }
+
+  Future<void> _launchExternalNav() async {
+    final result = await OpenRouteService.launchExternalNavigation(
+      destLat: _storeLatLng.latitude,
+      destLng: _storeLatLng.longitude,
+      label: widget.storeName,
+      originLat: _userLatLng?.latitude,
+      originLng: _userLatLng?.longitude,
+      mode: _travelMode,
+    );
+    if (!result.launched) {
+      await Clipboard.setData(
+        ClipboardData(text: result.fallbackUri.toString()),
+      );
+      if (!mounted) return;
+      AppSnackBar.info(
+        context,
+        'OpenStreetMap directions link copied for ${widget.storeName}.',
+      );
     }
   }
 
@@ -674,29 +472,19 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
     _mapController.move(cam.center, nextZoom);
   }
 
-  String _formatDistance(double meters) {
-    if (meters < 1000) return '${meters.round()} m';
-    return '${(meters / 1000).toStringAsFixed(1)} km';
-  }
+  String _formatDistance(double meters) =>
+      OpenRouteResult.formatRouteDistance(meters);
 
   String _formatEta(
     double? durationSeconds,
     double distanceMeters,
-    _TravelMode mode,
-  ) {
-    final suffix = mode == _TravelMode.driving ? 'drive' : 'walk';
-    if (durationSeconds != null && durationSeconds > 0) {
-      final mins = (durationSeconds / 60).round().clamp(1, 9999);
-      return mins < 60
-          ? '~$mins min $suffix'
-          : '~${mins ~/ 60}h ${mins % 60}m $suffix';
-    }
-    final metersPerMin = mode == _TravelMode.driving ? 420.0 : 78.0;
-    final mins = (distanceMeters / metersPerMin).round().clamp(1, 9999);
-    return mins < 60
-        ? '~$mins min $suffix'
-        : '~${mins ~/ 60}h ${mins % 60}m $suffix';
-  }
+    RouteTravelMode mode,
+  ) =>
+      OpenRouteResult.formatRouteEta(
+        durationSeconds: durationSeconds,
+        distanceMeters: distanceMeters,
+        mode: mode,
+      );
 
   Future<void> _showLocationNeededDialog({required bool isServiceOff}) async {
     if (!mounted) return;
@@ -850,7 +638,6 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
         : AppColors.pureWhite.withValues(alpha: 0.94);
     final routeColor =
         isDark ? const Color(0xFFE05A78) : AppColors.primaryMaroon;
-    final routeCasing = isDark ? const Color(0xFF121116) : AppColors.pureWhite;
     final innerDivider =
         isDark ? const Color(0xFF2B2833) : const Color(0xFFE6E6EA);
 
@@ -973,64 +760,46 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                   ),
                   children: [
                     TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.marketfind.app',
+                      urlTemplate: OpenRouteService.osmTileUrl,
+                      userAgentPackageName:
+                          OpenRouteService.userAgentPackageName,
                     ),
                     if (_isRouteActive && _routePoints.length >= 2)
-                      IgnorePointer(
-                        child: PolylineLayer(
-                          key: ValueKey(
-                            'route-poly-$_routeVersion-${_routePoints.length}',
-                          ),
-                          cullingMargin: null,
-                          simplificationTolerance: 0,
-                          polylines: [
-                            Polyline(
-                              points: _routePoints,
-                              strokeWidth: 8.5,
-                              color: routeCasing,
-                              pattern: _isRoadSnapped
-                                  ? const StrokePattern.solid()
-                                  : StrokePattern.dashed(
-                                      segments: const [12, 8],
-                                    ),
-                            ),
-                            Polyline(
-                              points: _routePoints,
-                              strokeWidth: 5.0,
-                              color: routeColor,
-                              pattern: _isRoadSnapped
-                                  ? const StrokePattern.solid()
-                                  : StrokePattern.dashed(
-                                      segments: const [12, 8],
-                                    ),
-                            ),
-                          ],
+                      RoutePathLayer(
+                        key: ValueKey(
+                          'route-path-$_routeVersion-${_routePoints.length}',
                         ),
+                        points: _routePoints,
+                        isRoadSnapped: _isRoadSnapped,
+                        isDark: isDark,
                       ),
                     IgnorePointer(
                       child: MarkerLayer(
                         markers: [
-                          if (_isRouteActive)
-                            ..._routeArrows.map(
-                              (arrow) => Marker(
-                                point: arrow.point,
-                                width: 22,
-                                height: 22,
-                                alignment: Alignment.center,
-                                child: _RouteDirectionArrow(
-                                  angleRadians: arrow.angleRadians,
-                                  color: routeColor,
-                                  casingColor: routeCasing,
+                          if (_isRouteActive &&
+                              _routeMidpoint != null &&
+                              _routeDistanceMeters != null)
+                            Marker(
+                              point: _routeMidpoint!,
+                              width: 142,
+                              height: 46,
+                              alignment: Alignment.center,
+                              child: _RouteMidpointCallout(
+                                etaLabel: _formatEta(
+                                  _routeDurationSeconds,
+                                  _routeDistanceMeters!,
+                                  _travelMode,
                                 ),
+                                distanceLabel:
+                                    _formatDistance(_routeDistanceMeters!),
+                                mode: _travelMode,
                               ),
                             ),
                           if (_isRouteActive && _userLatLng != null)
                             Marker(
                               point: _userLatLng!,
-                              width: 78,
-                              height: 56,
+                              width: 82,
+                              height: 62,
                               alignment: Alignment.center,
                               child: _UserLocationMarker(
                                 label: _locationState ==
@@ -1042,10 +811,11 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                             ),
                           Marker(
                             point: _storeLatLng,
-                            width: 96,
-                            height: 64,
+                            width: 146,
+                            height: 68,
                             alignment: Alignment.topCenter,
                             child: _StoreDestinationMarker(
+                              label: widget.storeName,
                               accentColor: AppColors.primaryMaroon,
                               isDark: isDark,
                             ),
@@ -1199,21 +969,21 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                     ),
                   ),
 
-                // OSM attribution (subtle bottom-right)
+                // OSM attribution (bottom-right)
                 Positioned(
                   right: 8,
                   bottom: 6,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
+                      horizontal: 7,
+                      vertical: 2.5,
                     ),
                     decoration: BoxDecoration(
-                      color: controlBg.withValues(alpha: 0.8),
+                      color: controlBg.withValues(alpha: 0.88),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      '© OpenStreetMap',
+                      OpenRouteService.osmAttribution,
                       style: TextStyle(
                         fontFamily: AppTheme.fontFamily,
                         fontSize: 9.5,
@@ -1288,7 +1058,7 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
-                                children: _TravelMode.values.map((mode) {
+                                children: RouteTravelMode.values.map((mode) {
                                   final selected = _travelMode == mode;
                                   return GestureDetector(
                                     onTap: () => _switchTravelMode(mode),
@@ -1323,6 +1093,56 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                             ),
                           ],
                         ),
+                        if (_routeErrorMessage != null &&
+                            !_isFetchingRoute) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.lowStockBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _routeErrorMessage!,
+                                    style: const TextStyle(
+                                      fontFamily: AppTheme.fontFamily,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.lowStockAmber,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                TextButton(
+                                  onPressed: _userLatLng == null
+                                      ? null
+                                      : () => _fetchRoute(
+                                            _userLatLng!,
+                                            _storeLatLng,
+                                            _travelMode,
+                                          ),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.primaryMaroon,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         if (_routeSteps.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Divider(height: 1, thickness: 1, color: innerDivider),
@@ -1366,7 +1186,6 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                           if (_showSteps) ...[
                             const SizedBox(height: 6),
                             ..._routeSteps.asMap().entries.map((entry) {
-                              final stepIdx = entry.key;
                               final step = entry.value;
                               return Padding(
                                 padding: const EdgeInsets.only(top: 6),
@@ -1374,8 +1193,8 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Container(
-                                      width: 22,
-                                      height: 22,
+                                      width: 24,
+                                      height: 24,
                                       alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         color: isDark
@@ -1383,14 +1202,10 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                                             : AppColors.pureWhite,
                                         borderRadius: BorderRadius.circular(7),
                                       ),
-                                      child: Text(
-                                        '${stepIdx + 1}',
-                                        style: TextStyle(
-                                          fontFamily: AppTheme.fontFamily,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: routeColor,
-                                        ),
+                                      child: AppIcon(
+                                        _maneuverIconFor(step),
+                                        size: 13,
+                                        color: routeColor,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
@@ -1409,7 +1224,7 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                                     if (step.distanceMeters > 0) ...[
                                       const SizedBox(width: 8),
                                       Text(
-                                        _formatDistance(step.distanceMeters),
+                                        step.formattedDistance,
                                         style: TextStyle(
                                           fontFamily: AppTheme.fontFamily,
                                           fontSize: 12,
@@ -1424,6 +1239,36 @@ class _ProductStoreRouteMapState extends State<ProductStoreRouteMap> {
                             }),
                           ],
                         ],
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 44,
+                          child: OutlinedButton.icon(
+                            onPressed: _launchExternalNav,
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: isDark
+                                  ? const Color(0xFF26232D)
+                                  : AppColors.pureWhite,
+                              foregroundColor: primaryText,
+                              side: BorderSide.none,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: AppIcon(
+                              AppIconGlyph.nearMe,
+                              size: 16,
+                              color: routeColor,
+                            ),
+                            label: const Text(
+                              'Start Navigation',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1524,10 +1369,10 @@ class _FullScreenRouteMapPage extends StatefulWidget {
   final LatLng storeLatLng;
   final LatLng? initialOrigin;
   final List<LatLng> initialRoutePoints;
-  final List<_RouteStep> initialSteps;
+  final List<RouteManeuverStep> initialSteps;
   final double? initialDistanceMeters;
   final double? initialDurationSeconds;
-  final _TravelMode initialMode;
+  final RouteTravelMode initialMode;
   final bool isFallbackOrigin;
 
   const _FullScreenRouteMapPage({
@@ -1550,17 +1395,19 @@ class _FullScreenRouteMapPage extends StatefulWidget {
 
 class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
   final MapController _mapController = MapController();
-  late _TravelMode _mode;
+  late RouteTravelMode _mode;
   LatLng? _origin;
   late List<LatLng> _routePoints;
-  late List<_DirectionArrowMarkerData> _routeArrows;
-  late List<_RouteStep> _steps;
+  LatLng? _routeMidpoint;
+  late List<RouteManeuverStep> _steps;
   double? _distanceMeters;
   double? _durationSeconds;
   bool _isRoadSnapped = true;
   bool _mapReady = false;
   bool _isFetching = false;
   bool _stepsExpanded = false;
+  bool _userMovedCamera = false;
+  String? _routeErrorMessage;
   int _routeVersion = 0;
   StreamSubscription<Position>? _positionSub;
 
@@ -1570,7 +1417,7 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
     _mode = widget.initialMode;
     _origin = widget.initialOrigin;
     _routePoints = widget.initialRoutePoints;
-    _routeArrows = _computeRouteArrows(widget.initialRoutePoints);
+    _routeMidpoint = _computeRouteMidpoint(widget.initialRoutePoints);
     _steps = widget.initialSteps;
     _distanceMeters = widget.initialDistanceMeters;
     _durationSeconds = widget.initialDurationSeconds;
@@ -1591,8 +1438,27 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
       ).listen(
         (pos) {
           if (!mounted) return;
+          if (!CoordinateGuard.isValidPair(pos.latitude, pos.longitude)) {
+            return;
+          }
           final nextOrigin = LatLng(pos.latitude, pos.longitude);
+          final movedMeters = _origin == null
+              ? 999.0
+              : Geolocator.distanceBetween(
+                  _origin!.latitude,
+                  _origin!.longitude,
+                  nextOrigin.latitude,
+                  nextOrigin.longitude,
+                );
           setState(() => _origin = nextOrigin);
+
+          // Gently follow buyer only while user has not manually panned/zoomed
+          if (!_userMovedCamera && _mapReady) {
+            _mapController.move(nextOrigin, _mapController.camera.zoom);
+          }
+          if (movedMeters >= 45 && !_isFetching) {
+            _recalculate(_mode, recenterAfter: false);
+          }
         },
         onError: (_) {},
       );
@@ -1608,10 +1474,14 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
     super.dispose();
   }
 
-  Future<void> _recalculate(_TravelMode nextMode) async {
+  Future<void> _recalculate(
+    RouteTravelMode nextMode, {
+    bool recenterAfter = true,
+  }) async {
     setState(() {
       _mode = nextMode;
       _isFetching = true;
+      _routeErrorMessage = null;
     });
     final origin = _origin;
     if (origin == null) {
@@ -1619,24 +1489,32 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
       return;
     }
 
-    final payload = await _requestOsrmRoute(
+    final payload = await OpenRouteService.fetchRoute(
       origin: origin,
       destination: widget.storeLatLng,
       mode: nextMode,
-      storeName: widget.storeName,
+      destinationLabel: widget.storeName,
     );
 
     if (!mounted) return;
     setState(() {
       _routePoints = payload.points;
-      _routeArrows = _computeRouteArrows(payload.points);
+      _routeMidpoint = _computeRouteMidpoint(payload.points);
       _steps = payload.steps;
       _distanceMeters = payload.distanceMeters;
       _durationSeconds = payload.durationSeconds;
       _isRoadSnapped = payload.isRoadSnapped;
+      _routeErrorMessage = payload.errorMessage;
       _isFetching = false;
       _routeVersion++;
     });
+    if (recenterAfter) {
+      _recenterCamera();
+    }
+  }
+
+  void _recenterCamera() {
+    setState(() => _userMovedCamera = false);
     _fitBounds();
   }
 
@@ -1656,32 +1534,43 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
       _mapController.fitCamera(
         CameraFit.bounds(
           bounds: LatLngBounds.fromPoints(pts),
-          padding: const EdgeInsets.fromLTRB(48, 100, 48, 220),
+          padding: const EdgeInsets.fromLTRB(48, 100, 48, 250),
           maxZoom: 17.0,
         ),
       );
     });
   }
 
-  String _formatDistance(double meters) {
-    if (meters < 1000) return '${meters.round()} m';
-    return '${(meters / 1000).toStringAsFixed(1)} km';
+  Future<void> _launchExternalNav() async {
+    final result = await OpenRouteService.launchExternalNavigation(
+      destLat: widget.storeLatLng.latitude,
+      destLng: widget.storeLatLng.longitude,
+      label: widget.storeName,
+      originLat: _origin?.latitude,
+      originLng: _origin?.longitude,
+      mode: _mode,
+    );
+    if (!result.launched) {
+      await Clipboard.setData(
+        ClipboardData(text: result.fallbackUri.toString()),
+      );
+      if (!mounted) return;
+      AppSnackBar.info(
+        context,
+        'OpenStreetMap directions link copied for ${widget.storeName}.',
+      );
+    }
   }
 
-  String _formatEta(double? durationSeconds, double distanceMeters) {
-    final suffix = _mode == _TravelMode.driving ? 'drive' : 'walk';
-    if (durationSeconds != null && durationSeconds > 0) {
-      final mins = (durationSeconds / 60).round().clamp(1, 9999);
-      return mins < 60
-          ? '~$mins min $suffix'
-          : '~${mins ~/ 60}h ${mins % 60}m $suffix';
-    }
-    final mpm = _mode == _TravelMode.driving ? 420.0 : 78.0;
-    final mins = (distanceMeters / mpm).round().clamp(1, 9999);
-    return mins < 60
-        ? '~$mins min $suffix'
-        : '~${mins ~/ 60}h ${mins % 60}m $suffix';
-  }
+  String _formatDistance(double meters) =>
+      OpenRouteResult.formatRouteDistance(meters);
+
+  String _formatEta(double? durationSeconds, double distanceMeters) =>
+      OpenRouteResult.formatRouteEta(
+        durationSeconds: durationSeconds,
+        distanceMeters: distanceMeters,
+        mode: _mode,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1693,7 +1582,6 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
         isDark ? const Color(0xFF26232D) : AppColors.softSurface;
     final routeColor =
         isDark ? const Color(0xFFE05A78) : AppColors.primaryMaroon;
-    final routeCasing = isDark ? const Color(0xFF121116) : AppColors.pureWhite;
 
     return Scaffold(
       body: Stack(
@@ -1706,6 +1594,11 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
               ),
+              onPositionChanged: (_, hasGesture) {
+                if (hasGesture && !_userMovedCamera && mounted) {
+                  setState(() => _userMovedCamera = true);
+                }
+              },
               onMapReady: () {
                 _mapReady = true;
                 _fitBounds();
@@ -1713,58 +1606,42 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.marketfind.app',
+                urlTemplate: OpenRouteService.osmTileUrl,
+                userAgentPackageName: OpenRouteService.userAgentPackageName,
               ),
               if (_routePoints.length >= 2)
-                IgnorePointer(
-                  child: PolylineLayer(
-                    key: ValueKey(
-                      'fs-poly-$_routeVersion-${_routePoints.length}',
-                    ),
-                    cullingMargin: null,
-                    simplificationTolerance: 0,
-                    polylines: [
-                      Polyline(
-                        points: _routePoints,
-                        strokeWidth: 9.0,
-                        color: routeCasing,
-                        pattern: _isRoadSnapped
-                            ? const StrokePattern.solid()
-                            : StrokePattern.dashed(segments: const [12, 8]),
-                      ),
-                      Polyline(
-                        points: _routePoints,
-                        strokeWidth: 5.5,
-                        color: routeColor,
-                        pattern: _isRoadSnapped
-                            ? const StrokePattern.solid()
-                            : StrokePattern.dashed(segments: const [12, 8]),
-                      ),
-                    ],
+                RoutePathLayer(
+                  key: ValueKey(
+                    'fs-path-$_routeVersion-${_routePoints.length}',
                   ),
+                  points: _routePoints,
+                  isRoadSnapped: _isRoadSnapped,
+                  isDark: isDark,
+                  strokeWidth: 6.5,
                 ),
               IgnorePointer(
                 child: MarkerLayer(
                   markers: [
-                    ..._routeArrows.map(
-                      (arrow) => Marker(
-                        point: arrow.point,
-                        width: 24,
-                        height: 24,
+                    if (_routeMidpoint != null && _distanceMeters != null)
+                      Marker(
+                        point: _routeMidpoint!,
+                        width: 142,
+                        height: 46,
                         alignment: Alignment.center,
-                        child: _RouteDirectionArrow(
-                          angleRadians: arrow.angleRadians,
-                          color: routeColor,
-                          casingColor: routeCasing,
+                        child: _RouteMidpointCallout(
+                          etaLabel: _formatEta(
+                            _durationSeconds,
+                            _distanceMeters!,
+                          ),
+                          distanceLabel: _formatDistance(_distanceMeters!),
+                          mode: _mode,
                         ),
                       ),
-                    ),
                     if (_origin != null)
                       Marker(
                         point: _origin!,
-                        width: 78,
-                        height: 56,
+                        width: 82,
+                        height: 62,
                         alignment: Alignment.center,
                         child: _UserLocationMarker(
                           label: widget.isFallbackOrigin ? 'Start' : 'You',
@@ -1773,10 +1650,11 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
                       ),
                     Marker(
                       point: widget.storeLatLng,
-                      width: 96,
-                      height: 64,
+                      width: 146,
+                      height: 68,
                       alignment: Alignment.topCenter,
                       child: _StoreDestinationMarker(
+                        label: widget.storeName,
                         accentColor: AppColors.primaryMaroon,
                         isDark: isDark,
                       ),
@@ -1787,7 +1665,7 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
             ],
           ),
 
-          // Pinned Top-Left Back Button + Top-Right Recenter
+          // Pinned Top-Left Back Button + Top-Right Floating "Recenter" Pill
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -1814,20 +1692,41 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
                   ),
                   const Spacer(),
                   Material(
-                    color: sheetBg.withValues(alpha: 0.94),
+                    color: _userMovedCamera
+                        ? AppColors.primaryMaroon
+                        : sheetBg.withValues(alpha: 0.94),
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
-                      onTap: _fitBounds,
+                      onTap: _recenterCamera,
                       borderRadius: BorderRadius.circular(14),
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Center(
-                          child: AppIcon(
-                            AppIconGlyph.gps,
-                            size: 20,
-                            color: routeColor,
-                          ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppIcon(
+                              AppIconGlyph.gps,
+                              size: 18,
+                              color: _userMovedCamera
+                                  ? AppColors.pureWhite
+                                  : routeColor,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Recenter',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: _userMovedCamera
+                                    ? AppColors.pureWhite
+                                    : primaryText,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1837,182 +1736,286 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
             ),
           ),
 
-          // Bottom Route Summary & Turn-by-Turn Sheet
+          // Bottom Route Summary, Turn-by-Turn Directions & Start Navigation Sheet
           Positioned(
             left: 14,
             right: 14,
             bottom: MediaQuery.paddingOf(context).bottom + 14,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: sheetBg,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.storeName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: AppTheme.fontFamily,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: primaryText,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              _isFetching
-                                  ? 'Updating route...'
-                                  : (_distanceMeters != null
-                                      ? '${_formatDistance(_distanceMeters!)} • ${_formatEta(_durationSeconds, _distanceMeters!)}'
-                                      : widget.storeAddress),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: AppTheme.fontFamily,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: routeColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: chipSurface,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _TravelMode.values.map((m) {
-                            final sel = _mode == m;
-                            return GestureDetector(
-                              onTap: () => _recalculate(m),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: sel
-                                      ? AppColors.primaryMaroon
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  m.label,
-                                  style: TextStyle(
-                                    fontFamily: AppTheme.fontFamily,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color:
-                                        sel ? AppColors.pureWhite : subtleText,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
                   ),
-                  if (_steps.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () =>
-                          setState(() => _stepsExpanded = !_stepsExpanded),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _stepsExpanded
-                                    ? 'Hide Directions (${_steps.length} steps)'
-                                    : 'Turn-by-Turn Directions (${_steps.length} steps)',
-                                style: TextStyle(
-                                  fontFamily: AppTheme.fontFamily,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: primaryText,
-                                ),
-                              ),
-                            ),
-                            AppIcon(
-                              AppIconGlyph.chevronRight,
-                              size: 16,
-                              color: subtleText,
-                            ),
-                          ],
-                        ),
-                      ),
+                  decoration: BoxDecoration(
+                    color: sheetBg.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    OpenRouteService.osmAttribution,
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontFamily,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: subtleText,
                     ),
-                    if (_stepsExpanded)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 180),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.only(top: 8),
-                          itemCount: _steps.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 6),
-                          itemBuilder: (_, idx) {
-                            final step = _steps[idx];
-                            return Row(
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: sheetBg,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${idx + 1}.',
+                                  widget.storeName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontFamily: AppTheme.fontFamily,
-                                    fontSize: 12.5,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.w800,
+                                    color: primaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  _isFetching
+                                      ? 'Updating route...'
+                                      : (_distanceMeters != null
+                                          ? '${_formatDistance(_distanceMeters!)} • ${_formatEta(_durationSeconds, _distanceMeters!)}'
+                                          : widget.storeAddress),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.fontFamily,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
                                     color: routeColor,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: chipSurface,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: RouteTravelMode.values.map((m) {
+                                final sel = _mode == m;
+                                return GestureDetector(
+                                  onTap: () => _recalculate(m),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: sel
+                                          ? AppColors.primaryMaroon
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      m.label,
+                                      style: TextStyle(
+                                        fontFamily: AppTheme.fontFamily,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: sel
+                                            ? AppColors.pureWhite
+                                            : subtleText,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_routeErrorMessage != null && !_isFetching) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.lowStockBg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _routeErrorMessage!,
+                                  style: const TextStyle(
+                                    fontFamily: AppTheme.fontFamily,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.lowStockAmber,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => _recalculate(_mode),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.primaryMaroon,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (_steps.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () =>
+                              setState(() => _stepsExpanded = !_stepsExpanded),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
                                 Expanded(
                                   child: Text(
-                                    step.instruction,
+                                    _stepsExpanded
+                                        ? 'Hide Directions (${_steps.length} steps)'
+                                        : 'Turn-by-Turn Directions (${_steps.length} steps)',
                                     style: TextStyle(
                                       fontFamily: AppTheme.fontFamily,
-                                      fontSize: 12.5,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
                                       color: primaryText,
                                     ),
                                   ),
                                 ),
-                                if (step.distanceMeters > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    _formatDistance(step.distanceMeters),
-                                    style: TextStyle(
-                                      fontFamily: AppTheme.fontFamily,
-                                      fontSize: 12,
-                                      color: subtleText,
-                                    ),
-                                  ),
-                                ],
+                                AppIcon(
+                                  AppIconGlyph.chevronRight,
+                                  size: 16,
+                                  color: subtleText,
+                                ),
                               ],
-                            );
-                          },
+                            ),
+                          ),
+                        ),
+                        if (_stepsExpanded)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 190),
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.only(top: 8),
+                              itemCount: _steps.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (_, idx) {
+                                final step = _steps[idx];
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: chipSurface,
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: AppIcon(
+                                        _maneuverIconFor(step),
+                                        size: 13,
+                                        color: routeColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        step.instruction,
+                                        style: TextStyle(
+                                          fontFamily: AppTheme.fontFamily,
+                                          fontSize: 12.5,
+                                          height: 1.35,
+                                          color: primaryText,
+                                        ),
+                                      ),
+                                    ),
+                                    if (step.distanceMeters > 0) ...[
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        step.formattedDistance,
+                                        style: TextStyle(
+                                          fontFamily: AppTheme.fontFamily,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: subtleText,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          onPressed: _launchExternalNav,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryMaroon,
+                            foregroundColor: AppColors.pureWhite,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: const AppIcon(
+                            AppIconGlyph.nearMe,
+                            size: 17,
+                            color: AppColors.pureWhite,
+                          ),
+                          label: const Text(
+                            'Start Navigation',
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontFamily,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
-                  ],
-                ],
-              ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -2021,69 +2024,221 @@ class _FullScreenRouteMapPageState extends State<_FullScreenRouteMapPage> {
   }
 }
 
-class _RouteDirectionArrow extends StatelessWidget {
-  final double angleRadians;
-  final Color color;
-  final Color casingColor;
+/// High-visibility continuous solid road route overlay painted directly from
+/// [MapCamera.latLngToScreenOffset], immune to PolylineLayer culling/sizing bugs.
+class RoutePathLayer extends StatelessWidget {
+  final List<LatLng> points;
+  final bool isRoadSnapped;
+  final bool isDark;
+  final double strokeWidth;
 
-  const _RouteDirectionArrow({
-    required this.angleRadians,
-    required this.color,
-    required this.casingColor,
+  const RoutePathLayer({
+    super.key,
+    required this.points,
+    required this.isRoadSnapped,
+    required this.isDark,
+    this.strokeWidth = 5.5,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: angleRadians,
-      child: CustomPaint(
-        size: const Size(20, 20),
-        painter: _ArrowHeadPainter(
-          fillColor: color,
-          casingColor: casingColor,
+    final camera = MapCamera.of(context);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: CustomPaint(
+          painter: _RoutePathPainter(
+            camera: camera,
+            points: points,
+            isRoadSnapped: isRoadSnapped,
+            isDark: isDark,
+            strokeWidth: strokeWidth,
+          ),
         ),
       ),
     );
   }
 }
 
-class _ArrowHeadPainter extends CustomPainter {
-  final Color fillColor;
-  final Color casingColor;
+class _RoutePathPainter extends CustomPainter {
+  final MapCamera camera;
+  final List<LatLng> points;
+  final bool isRoadSnapped;
+  final bool isDark;
+  final double strokeWidth;
 
-  const _ArrowHeadPainter({
-    required this.fillColor,
-    required this.casingColor,
+  static const Color _routeFill = Color(0xFF2B4EFF);
+  static const Color _routeOutline = Color(0xFF1A2A7A);
+
+  const _RoutePathPainter({
+    required this.camera,
+    required this.points,
+    required this.isRoadSnapped,
+    required this.isDark,
+    required this.strokeWidth,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final path = Path()
-      ..moveTo(cx + 6.5, cy)
-      ..lineTo(cx - 4.5, cy - 5.5)
-      ..lineTo(cx - 2.0, cy)
-      ..lineTo(cx - 4.5, cy + 5.5)
-      ..close();
+    if (points.length < 2 || size.isEmpty) return;
 
-    final casingPaint = Paint()
-      ..color = casingColor
+    final screenPoints = <Offset>[];
+    for (final pt in points) {
+      final offset = camera.latLngToScreenOffset(pt);
+      if (!offset.dx.isFinite || !offset.dy.isFinite) continue;
+      if (screenPoints.isEmpty ||
+          (offset - screenPoints.last).distanceSquared >= 0.25) {
+        screenPoints.add(offset);
+      }
+    }
+    if (screenPoints.length < 2) {
+      screenPoints
+        ..clear()
+        ..add(camera.latLngToScreenOffset(points.first))
+        ..add(camera.latLngToScreenOffset(points.last));
+    }
+
+    final rawPath = Path()..moveTo(screenPoints.first.dx, screenPoints.first.dy);
+    for (var i = 1; i < screenPoints.length; i++) {
+      rawPath.lineTo(screenPoints[i].dx, screenPoints[i].dy);
+    }
+
+    final drawPath = isRoadSnapped
+        ? rawPath
+        : _buildDashedPath(rawPath, dashLength: 10, gapLength: 7);
+
+    // 1. Subtle high-contrast outer halo
+    final haloPaint = Paint()
+      ..color = (isDark ? const Color(0xFF121116) : AppColors.pureWhite)
+          .withValues(alpha: 0.85)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
+      ..strokeWidth = strokeWidth + 5.5
+      ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    final fillPaint = Paint()
-      ..color = fillColor
-      ..style = PaintingStyle.fill;
 
-    canvas.drawPath(path, casingPaint);
-    canvas.drawPath(path, fillPaint);
+    // 2. Crisp dark royal-indigo route casing (matches modern navigation maps)
+    final outlinePaint = Paint()
+      ..color = _routeOutline
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth + 3.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // 3. Vibrant continuous royal-blue route core
+    final corePaint = Paint()
+      ..color = _routeFill
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(drawPath, haloPaint);
+    canvas.drawPath(drawPath, outlinePaint);
+    canvas.drawPath(drawPath, corePaint);
+  }
+
+  Path _buildDashedPath(
+    Path source, {
+    required double dashLength,
+    required double gapLength,
+  }) {
+    final dashed = Path();
+    for (final metric in source.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = (distance + dashLength).clamp(0.0, metric.length);
+        dashed.addPath(metric.extractPath(distance, end), Offset.zero);
+        distance += dashLength + gapLength;
+      }
+    }
+    return dashed;
   }
 
   @override
-  bool shouldRepaint(covariant _ArrowHeadPainter oldDelegate) =>
-      oldDelegate.fillColor != fillColor ||
-      oldDelegate.casingColor != casingColor;
+  bool shouldRepaint(covariant _RoutePathPainter oldDelegate) =>
+      oldDelegate.camera != camera ||
+      oldDelegate.points != points ||
+      oldDelegate.isRoadSnapped != isRoadSnapped ||
+      oldDelegate.isDark != isDark ||
+      oldDelegate.strokeWidth != strokeWidth;
+}
+
+class _RouteMidpointCallout extends StatelessWidget {
+  final String etaLabel;
+  final String distanceLabel;
+  final RouteTravelMode mode;
+
+  const _RouteMidpointCallout({
+    required this.etaLabel,
+    required this.distanceLabel,
+    required this.mode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2B4EFF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: AppColors.pureWhite,
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppIcon(
+                mode == RouteTravelMode.walking
+                    ? AppIconGlyph.walking
+                    : AppIconGlyph.nearMe,
+                size: 12,
+                color: AppColors.pureWhite,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  etaLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.fontFamily,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.pureWhite,
+                    height: 1.15,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            distanceLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: AppTheme.fontFamily,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: AppColors.pureWhite.withValues(alpha: 0.88),
+              height: 1.15,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MapControlButton extends StatelessWidget {
@@ -2155,21 +2310,34 @@ class _UserLocationMarker extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 3),
-        Container(
-          width: 18,
-          height: 18,
-          decoration: const BoxDecoration(
-            color: AppColors.pureWhite,
-            shape: BoxShape.circle,
-          ),
-          padding: const EdgeInsets.all(3),
-          child: const DecoratedBox(
-            decoration: BoxDecoration(
-              color: markerBlue,
-              shape: BoxShape.circle,
+        const SizedBox(height: 2),
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: markerBlue.withValues(alpha: 0.22),
+                shape: BoxShape.circle,
+              ),
             ),
-          ),
+            Container(
+              width: 18,
+              height: 18,
+              decoration: const BoxDecoration(
+                color: AppColors.pureWhite,
+                shape: BoxShape.circle,
+              ),
+              padding: const EdgeInsets.all(3),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: markerBlue,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -2177,28 +2345,34 @@ class _UserLocationMarker extends StatelessWidget {
 }
 
 class _StoreDestinationMarker extends StatelessWidget {
+  final String label;
   final Color accentColor;
   final bool isDark;
 
   const _StoreDestinationMarker({
+    required this.label,
     required this.accentColor,
     required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
+    final display = label.trim().isNotEmpty ? label.trim() : 'Store';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
+          constraints: const BoxConstraints(maxWidth: 138),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
             color: accentColor,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: const Text(
-            'Store',
-            style: TextStyle(
+          child: Text(
+            display,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
               fontFamily: AppTheme.fontFamily,
               fontSize: 10.5,
               fontWeight: FontWeight.w800,

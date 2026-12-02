@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
@@ -11,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/store_product_listing.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/search_providers.dart';
+import '../../services/open_route_service.dart';
 import '../../util/formatters.dart';
 import '../../widgets/availability_badge.dart';
 import '../../widgets/product_image_view.dart';
@@ -37,22 +37,24 @@ class _PriceComparisonScreenState extends ConsumerState<PriceComparisonScreen> {
     required double lng,
     required String storeName,
   }) async {
-    final uri = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=walking',
+    final shopperCoords = ref.read(selectedLocationProvider);
+    final result = await OpenRouteService.launchExternalNavigation(
+      destLat: lat,
+      destLng: lng,
+      label: storeName,
+      originLat: shopperCoords.latitude,
+      originLng: shopperCoords.longitude,
+      mode: RouteTravelMode.driving,
     );
-    var launched = false;
-    try {
-      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      launched = false;
-    }
 
-    if (!launched) {
-      await Clipboard.setData(ClipboardData(text: uri.toString()));
+    if (!result.launched) {
+      await Clipboard.setData(
+        ClipboardData(text: result.fallbackUri.toString()),
+      );
       if (!mounted) return;
       AppSnackBar.info(
         context,
-        'GPS link copied for $storeName ($lat, $lng)',
+        'OpenStreetMap directions link copied for $storeName ($lat, $lng)',
       );
     }
   }
