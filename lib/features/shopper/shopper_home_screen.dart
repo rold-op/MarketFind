@@ -7,11 +7,13 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../l10n/locale_controller.dart';
+import '../../models/category_model.dart';
 import '../../models/discovery_product_card_model.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/discovery_providers.dart';
 import '../../providers/merchandise_providers.dart';
 import '../../providers/search_providers.dart';
+import '../../repositories/discovery_repository.dart';
 import '../../util/formatters.dart';
 import '../../widgets/app_loader.dart';
 import '../../widgets/app_pull_to_refresh.dart';
@@ -48,6 +50,30 @@ class _ShopperHomeScreenState extends ConsumerState<ShopperHomeScreen> {
           ),
         );
     context.push('/shopper/search');
+  }
+
+  void _openCategory(CategoryModel category) {
+    context.push(
+      '/shopper/category/${category.id}',
+      extra: category,
+    );
+  }
+
+  void _showAllCategoriesSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return _AllCategoriesSheet(
+          onSelectCategory: (category) {
+            Navigator.of(sheetContext).pop();
+            _openCategory(category);
+          },
+        );
+      },
+    );
   }
 
   void _toggleSaved(Set<String> savedIds, String productId) {
@@ -246,7 +272,7 @@ class _ShopperHomeScreenState extends ConsumerState<ShopperHomeScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => _openSearch(),
+                      onPressed: () => _showAllCategoriesSheet(context),
                       child: Text(strings.get('see_all')),
                     ),
                   ],
@@ -260,7 +286,9 @@ class _ShopperHomeScreenState extends ConsumerState<ShopperHomeScreen> {
                     ),
                   ),
                   error: (_, __) => const SizedBox.shrink(),
-                  data: (cats) {
+                  data: (rawCats) {
+                    final cats =
+                        DiscoveryRepository.ensureDefaultCategories(rawCats);
                     if (cats.isEmpty) return const SizedBox.shrink();
                     final categoryKinds = CategoryIcon.resolveUniqueKinds(cats);
                     final tileSize = isUltra ? 52.0 : 60.0;
@@ -306,7 +334,7 @@ class _ShopperHomeScreenState extends ConsumerState<ShopperHomeScreen> {
                             itemBuilder: (context, idx) {
                               final cat = cats[idx];
                               return InkWell(
-                                onTap: () => _openSearch(categoryId: cat.id),
+                                onTap: () => _openCategory(cat),
                                 borderRadius: BorderRadius.circular(16),
                                 child: SizedBox(
                                   width: isUltra ? 64 : 74,
@@ -899,6 +927,229 @@ class _MerchandiseQuickEntryCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AllCategoriesSheet extends ConsumerWidget {
+  final ValueChanged<CategoryModel> onSelectCategory;
+
+  const _AllCategoriesSheet({
+    required this.onSelectCategory,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categoriesAsync = ref.watch(categoriesProvider);
+    final strings = ref.watch(appStringsProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? const Color(0xFF1A1820) : AppColors.pureWhite;
+    final tileBg = isDark ? const Color(0xFF23202A) : AppColors.softSurface;
+    final iconBoxBg = isDark ? const Color(0xFF2E2938) : AppColors.pureWhite;
+    final primaryText =
+        isDark ? const Color(0xFFF4F1F6) : AppColors.inkBlack;
+    final subtleText =
+        isDark ? const Color(0xFFA8A2B3) : AppColors.mutedSlate;
+    final handleColor =
+        isDark ? const Color(0xFF3E3A4A) : const Color(0xFFD8D4DC);
+
+    final screenHeight = MediaQuery.sizeOf(context).height;
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: screenHeight * 0.78,
+      ),
+      decoration: BoxDecoration(
+        color: sheetBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: handleColor,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        strings.get('category'),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: primaryText,
+                            ),
+                      ),
+                      categoriesAsync.maybeWhen(
+                        data: (rawCats) {
+                          final total = DiscoveryRepository
+                              .ensureDefaultCategories(rawCats)
+                              .length;
+                          return Text(
+                            '$total categories available',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: subtleText,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          );
+                        },
+                        orElse: () => const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: AppIcon(
+                    AppIconGlyph.close,
+                    size: 20,
+                    color: subtleText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(
+            height: 1,
+            color: isDark ? const Color(0xFF2D2936) : AppColors.hairlineBorder,
+          ),
+          Flexible(
+            child: categoriesAsync.when(
+              loading: () => const SizedBox(
+                height: 180,
+                child: Center(child: AppLoader(size: 48)),
+              ),
+              error: (_, __) {
+                final fallbackCats = DiscoveryRepository.ensureDefaultCategories(
+                  const <CategoryModel>[],
+                );
+                return _buildCategoryList(
+                  context,
+                  cats: fallbackCats,
+                  tileBg: tileBg,
+                  iconBoxBg: iconBoxBg,
+                  primaryText: primaryText,
+                  subtleText: subtleText,
+                );
+              },
+              data: (rawCats) {
+                final cats =
+                    DiscoveryRepository.ensureDefaultCategories(rawCats);
+                return _buildCategoryList(
+                  context,
+                  cats: cats,
+                  tileBg: tileBg,
+                  iconBoxBg: iconBoxBg,
+                  primaryText: primaryText,
+                  subtleText: subtleText,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryList(
+    BuildContext context, {
+    required List<CategoryModel> cats,
+    required Color tileBg,
+    required Color iconBoxBg,
+    required Color primaryText,
+    required Color subtleText,
+  }) {
+    final kinds = CategoryIcon.resolveUniqueKinds(cats);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    return ListView.separated(
+      shrinkWrap: true,
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + bottomInset),
+      itemCount: cats.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final cat = cats[index];
+        return Material(
+          color: tileBg,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => onSelectCategory(cat),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: iconBoxBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: CategoryIcon(
+                      kind: kinds[index],
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          cat.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryText,
+                          ),
+                        ),
+                        if (cat.description != null &&
+                            cat.description!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            cat.description!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: subtleText,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AppIcon(
+                    AppIconGlyph.chevronRight,
+                    size: 18,
+                    color: subtleText,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

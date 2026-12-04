@@ -300,7 +300,7 @@ class _MerchandiseCatalogScreenState
               ),
               const SizedBox(height: 14),
 
-              // 2. Horizontal Category Pills (6 Strict PH Categories)
+              // 2. Horizontal Category Pills (7 PH Categories)
               SizedBox(
                 height: 40,
                 child: ListView(

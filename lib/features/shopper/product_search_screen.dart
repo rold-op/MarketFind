@@ -10,6 +10,7 @@ import '../../models/search_filter_state.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/discovery_providers.dart';
 import '../../providers/search_providers.dart';
+import '../../repositories/discovery_repository.dart';
 import '../../util/formatters.dart';
 import '../../widgets/editorial_components.dart';
 import '../../widgets/product_image_view.dart';
@@ -78,7 +79,8 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     final isUltra = info.isUltraCompact;
 
     final activeCategoryName = categoriesAsync.maybeWhen(
-      data: (cats) {
+      data: (rawCats) {
+        final cats = DiscoveryRepository.ensureDefaultCategories(rawCats);
         for (final c in cats) {
           if (c.id == filterState.categoryId) return c.name;
         }
@@ -159,7 +161,9 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
               ),
               const SizedBox(width: 8),
               ...categoriesAsync.maybeWhen(
-                data: (cats) => cats.map((cat) {
+                data: (rawCats) =>
+                    DiscoveryRepository.ensureDefaultCategories(rawCats)
+                        .map((cat) {
                   final selected = filterState.categoryId == cat.id;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),

@@ -32,6 +32,15 @@ class OfflineMerchandiseStore {
         await saveProducts(seeded);
         return seeded;
       }
+      final existingIds = parsed.map((p) => p.id).toSet();
+      final missingSeed = PhMerchandiseSeed.initialProducts()
+          .where((p) => !existingIds.contains(p.id))
+          .toList();
+      if (missingSeed.isNotEmpty) {
+        final merged = [...parsed, ...missingSeed];
+        await saveProducts(merged);
+        return merged;
+      }
       return parsed;
     } catch (_) {
       return PhMerchandiseSeed.initialProducts();

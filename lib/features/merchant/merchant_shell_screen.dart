@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../l10n/locale_controller.dart';
+import '../../providers/chat_providers.dart';
 import '../../widgets/animated_section_switcher.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/marketfind_logo.dart';
+import '../chat/chat_inbox_screen.dart';
 import 'merchant_dashboard_screen.dart';
 import 'merchant_inventory_screen.dart';
 import 'merchant_profile_screen.dart';
@@ -21,7 +23,7 @@ class _MerchantShellScreenState extends ConsumerState<MerchantShellScreen> {
   int _currentIndex = 0;
 
   void _switchTab(int index) {
-    if (index < 0 || index >= 3 || index == _currentIndex) {
+    if (index < 0 || index >= 4 || index == _currentIndex) {
       return;
     }
     setState(() => _currentIndex = index);
@@ -29,6 +31,8 @@ class _MerchantShellScreenState extends ConsumerState<MerchantShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(chatRealtimeListenerProvider);
+    final unreadChats = ref.watch(chatUnreadCountProvider(true));
     final strings = ref.watch(appStringsProvider);
     final info = ResponsiveInfo.of(context);
     final destinations = [
@@ -41,6 +45,12 @@ class _MerchantShellScreenState extends ConsumerState<MerchantShellScreen> {
         icon: AppIconGlyph.inventory,
         activeIcon: AppIconGlyph.inventoryActive,
         label: strings.get('inventory'),
+      ),
+      AdaptiveNavDestination(
+        icon: AppIconGlyph.chat,
+        activeIcon: AppIconGlyph.chatActive,
+        label: 'Chat',
+        badgeCount: unreadChats,
       ),
       AdaptiveNavDestination(
         icon: AppIconGlyph.person,
@@ -70,6 +80,7 @@ class _MerchantShellScreenState extends ConsumerState<MerchantShellScreen> {
           children: [
             MerchantDashboardScreen(onSwitchTab: _switchTab),
             const MerchantInventoryScreen(),
+            const ChatInboxScreen(isMerchant: true),
             const MerchantProfileScreen(),
           ],
         ),

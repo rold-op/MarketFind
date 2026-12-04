@@ -6,11 +6,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
+import '../features/chat/chat_room_screen.dart';
 import '../features/merchandise/merchandise_catalog_screen.dart';
 import '../features/merchandise/merchandise_product_detail_screen.dart';
 import '../features/merchandise/smart_cart_screen.dart';
 import '../features/merchant/merchant_shell_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/shopper/category_products_screen.dart';
 import '../features/shopper/price_comparison_screen.dart';
 import '../features/shopper/product_details_screen.dart';
 import '../features/shopper/saved_favorites_screen.dart';
@@ -18,6 +20,8 @@ import '../features/shopper/shopper_search_screen.dart';
 import '../features/shopper/shopper_shell_screen.dart';
 import '../features/shopper/store_details_screen.dart';
 import '../features/splash/splash_screen.dart';
+import '../models/category_model.dart';
+import '../models/chat_models.dart';
 import '../providers/app_providers.dart';
 
 CustomTransitionPage<void> _buildSlideUpPage({
@@ -213,6 +217,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/shopper/category/:id',
+        pageBuilder: (context, state) => _buildSectionTransitionPage(
+          key: state.pageKey,
+          child: CategoryProductsScreen(
+            categoryId: _readPathParamId(state),
+            initialCategory: state.extra is CategoryModel
+                ? state.extra as CategoryModel
+                : null,
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/shopper/search',
         pageBuilder: (context, state) => _buildSectionTransitionPage(
           key: state.pageKey,
@@ -248,6 +264,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           key: state.pageKey,
           child: const SmartCartScreen(),
         ),
+      ),
+
+      // Shared Shopper <-> Merchant Chat Room
+      GoRoute(
+        path: '/chat/:id',
+        pageBuilder: (context, state) {
+          final args = state.extra is ChatRoomLaunchArgs
+              ? state.extra as ChatRoomLaunchArgs
+              : null;
+          return _buildSectionTransitionPage(
+            key: state.pageKey,
+            child: ChatRoomScreen(
+              conversationId: _readPathParamId(state),
+              initialConversation: args?.conversation,
+              isMerchant: args?.isMerchant ?? false,
+            ),
+          );
+        },
       ),
 
       // Merchant Main Shell

@@ -264,12 +264,55 @@ class AdaptiveNavDestination {
   final AppIconGlyph icon;
   final AppIconGlyph activeIcon;
   final String label;
+  final int badgeCount;
 
   const AdaptiveNavDestination({
     required this.icon,
     required this.activeIcon,
     required this.label,
+    this.badgeCount = 0,
   });
+}
+
+Widget _buildBadgedNavIcon({
+  required Widget icon,
+  required int badgeCount,
+  required bool isDark,
+}) {
+  if (badgeCount <= 0) return icon;
+  final label = badgeCount > 99 ? '99+' : '$badgeCount';
+  return Stack(
+    clipBehavior: Clip.none,
+    children: [
+      icon,
+      Positioned(
+        top: -5,
+        right: -8,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
+          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+          decoration: BoxDecoration(
+            color: AppColors.primaryMaroon,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isDark ? const Color(0xFF1C1A21) : AppColors.pureWhite,
+              width: 1.5,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.pureWhite,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              height: 1.0,
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 /// Adaptive navigation shell that implements Material Design 3 Window Size Classes:
@@ -385,8 +428,16 @@ class ResponsiveAdaptiveScaffold extends StatelessWidget {
                   destinations: destinations
                       .map(
                         (d) => NavigationRailDestination(
-                          icon: AppIcon(d.icon),
-                          selectedIcon: AppIcon(d.activeIcon),
+                          icon: _buildBadgedNavIcon(
+                            icon: AppIcon(d.icon),
+                            badgeCount: d.badgeCount,
+                            isDark: isDark,
+                          ),
+                          selectedIcon: _buildBadgedNavIcon(
+                            icon: AppIcon(d.activeIcon),
+                            badgeCount: d.badgeCount,
+                            isDark: isDark,
+                          ),
                           label: Text(
                             d.label,
                             maxLines: 1,
@@ -430,12 +481,20 @@ class ResponsiveAdaptiveScaffold extends StatelessWidget {
               destinations: destinations
                   .map(
                     (d) => NavigationDestination(
-                      icon: AppIcon(d.icon),
-                      selectedIcon: AppIcon(
-                        d.activeIcon,
-                        color: isDark
-                            ? const Color(0xFFFFB3C1)
-                            : AppColors.primaryMaroon,
+                      icon: _buildBadgedNavIcon(
+                        icon: AppIcon(d.icon),
+                        badgeCount: d.badgeCount,
+                        isDark: isDark,
+                      ),
+                      selectedIcon: _buildBadgedNavIcon(
+                        icon: AppIcon(
+                          d.activeIcon,
+                          color: isDark
+                              ? const Color(0xFFFFB3C1)
+                              : AppColors.primaryMaroon,
+                        ),
+                        badgeCount: d.badgeCount,
+                        isDark: isDark,
                       ),
                       label: d.label,
                     ),
@@ -533,6 +592,34 @@ class _PersistentNavigationSidebar extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (item.badgeCount > 0) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: 20,
+                                  minHeight: 20,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryMaroon,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  item.badgeCount > 99
+                                      ? '99+'
+                                      : '${item.badgeCount}',
+                                  style: const TextStyle(
+                                    color: AppColors.pureWhite,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -566,7 +653,13 @@ class _CompactPillBottomBar extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isUltra = info.isUltraCompact;
     final bottomMargin = isUltra ? 8.0 : 14.0;
-    final dockMaxWidth = isUltra ? (info.width - 20) : 276.0;
+    final hasFiveTabs = destinations.length >= 5;
+    final dockMaxWidth = isUltra
+        ? (info.width - 16)
+        : (hasFiveTabs ? math.min(info.width - 24, 326.0) : 276.0);
+    final itemWidth = hasFiveTabs
+        ? (isUltra ? 44.0 : 50.0)
+        : (isUltra ? 46.0 : 54.0);
 
     return SafeArea(
       top: false,
@@ -639,7 +732,7 @@ class _CompactPillBottomBar extends StatelessWidget {
                                       duration:
                                           const Duration(milliseconds: 220),
                                       curve: Curves.easeOutCubic,
-                                      width: isUltra ? 46 : 54,
+                                      width: itemWidth,
                                       height: isUltra ? 44 : 48,
                                       margin: const EdgeInsets.symmetric(
                                         horizontal: 2,
@@ -662,12 +755,20 @@ class _CompactPillBottomBar extends StatelessWidget {
                                             : null,
                                         borderRadius: BorderRadius.circular(18),
                                       ),
-                                      child: AppIcon(
-                                        selected ? item.activeIcon : item.icon,
-                                        size: 21,
-                                        color: selected
-                                            ? AppColors.pureWhite
-                                            : inactiveColor,
+                                      child: Center(
+                                        child: _buildBadgedNavIcon(
+                                          icon: AppIcon(
+                                            selected
+                                                ? item.activeIcon
+                                                : item.icon,
+                                            size: 21,
+                                            color: selected
+                                                ? AppColors.pureWhite
+                                                : inactiveColor,
+                                          ),
+                                          badgeCount: item.badgeCount,
+                                          isDark: isDark,
+                                        ),
                                       ),
                                     ),
                                   ),

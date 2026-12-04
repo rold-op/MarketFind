@@ -7,9 +7,12 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../l10n/locale_controller.dart';
+import '../../models/category_model.dart';
 import '../../models/discovery_product_card_model.dart';
 import '../../models/search_filter_state.dart';
+import '../../providers/discovery_providers.dart';
 import '../../providers/search_providers.dart';
+import '../../repositories/discovery_repository.dart';
 import '../../util/formatters.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_loader.dart';
@@ -33,13 +36,21 @@ class _ShopperSearchScreenState extends ConsumerState<ShopperSearchScreen> {
   int _searchRequestId = 0;
 
   List<DiscoveryProductCardModel> _results = [];
+  String? _selectedCategoryId;
+  bool _onlyInStock = false;
   bool _isLoading = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _searchProducts('');
+    final initialFilter = ref.read(searchFilterProvider);
+    _selectedCategoryId = initialFilter.categoryId;
+    _onlyInStock = initialFilter.onlyInStock;
+    if (initialFilter.query.isNotEmpty) {
+      _searchController.text = initialFilter.query;
+    }
+    _searchProducts(_searchController.text);
   }
 
   @override
@@ -64,6 +75,18 @@ class _ShopperSearchScreenState extends ConsumerState<ShopperSearchScreen> {
     _searchProducts('');
   }
 
+  void _selectCategory(String? categoryId) {
+    final nextId = _selectedCategoryId == categoryId ? null : categoryId;
+    setState(() => _selectedCategoryId = nextId);
+    ref.read(searchFilterProvider.notifier).update(
+          (s) => s.copyWith(
+            categoryId: nextId,
+            clearCategory: nextId == null,
+          ),
+        );
+    _searchProducts(_searchController.text);
+  }
+
   Future<void> _searchProducts(String query, {bool silent = false}) async {
     if (!mounted) return;
     final requestId = ++_searchRequestId;
@@ -81,7 +104,11 @@ class _ShopperSearchScreenState extends ConsumerState<ShopperSearchScreen> {
     try {
       final repo = ref.read(productSearchRepositoryProvider);
       final data = await repo.searchProducts(
-        filters: SearchFilterState(query: trimmed),
+        filters: SearchFilterState(
+          query: trimmed,
+          categoryId: _selectedCategoryId,
+          onlyInStock: _onlyInStock,
+        ),
         limit: 30,
         offset: 0,
       );
@@ -105,6 +132,7 @@ class _ShopperSearchScreenState extends ConsumerState<ShopperSearchScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final info = ResponsiveInfo.of(context);
     final strings = ref.watch(appStringsProvider);
+    final categoriesAsync = ref.watch(categoriesProvider);
     final hPad = info.horizontalPadding;
 
     final searchFill =
@@ -216,6 +244,40 @@ class _ShopperSearchScreenState extends ConsumerState<ShopperSearchScreen> {
                   ],
                 ),
               ),
+
+              // Category filter pills (including Boutique & Clothing)
+              SizedBox(
+                height: 38 * info.textScaleBoost,
+                child: ListView(
+                  padding: EdgeInsets.symmetric(horizontal: hPad),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _SearchCategoryChip(
+                      label: strings.get('all'),
+                      selected: _selectedCategoryId == null,
+                      onTap: () {
+                        if (_selectedCategoryId != null) {
+                          _selectCategory(null);
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    ...DiscoveryRepository.ensureDefaultCategories(
+                      categoriesAsync.valueOrNull ?? const <CategoryModel>[],
+                    ).map((cat) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _SearchCategoryChip(
+                          label: cat.name,
+                          selected: _selectedCategoryId == cat.id,
+                          onTap: () => _selectCategory(cat.id),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
 
               // Results area
               Expanded(
@@ -353,6 +415,51 @@ class _ShopperSearchScreenState extends ConsumerState<ShopperSearchScreen> {
                             ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchCategoryChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SearchCategoryChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = selected
+        ? (isDark ? const Color(0xFFA82443) : AppColors.primaryMaroon)
+        : (isDark ? const Color(0xFF26232D) : AppColors.softSurface);
+    final fg = selected
+        ? AppColors.pureWhite
+        : (isDark ? const Color(0xFFE4DFE9) : AppColors.inkBlack);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: fg,
+              ),
+            ),
           ),
         ),
       ),

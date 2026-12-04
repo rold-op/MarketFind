@@ -679,10 +679,18 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
         ),
       );
 
-      await client.from('profiles').update({
-        'full_name': newName,
-        'phone': newPhone,
-      }).eq('id', widget.user.id);
+      try {
+        await client.from('profiles').update({
+          'full_name': newName,
+          'phone': newPhone,
+          if (avatarUrl != null) 'avatar_url': avatarUrl,
+        }).eq('id', widget.user.id);
+      } catch (_) {
+        await client.from('profiles').update({
+          'full_name': newName,
+          'phone': newPhone,
+        }).eq('id', widget.user.id);
+      }
 
       ref.invalidate(currentProfileProvider);
       if (!mounted) return;

@@ -10,7 +10,9 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/discovery_providers.dart';
 import '../../providers/merchandise_providers.dart';
+import '../../repositories/discovery_repository.dart';
 import '../../util/formatters.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_loader.dart';
@@ -180,7 +182,7 @@ class _MerchantDashboardScreenState
         context,
         'Please complete your Store Setup in Profile first.',
       );
-      widget.onSwitchTab?.call(2);
+      widget.onSwitchTab?.call(3);
       return;
     }
 
@@ -1232,7 +1234,11 @@ class _MerchantProductEditorSheetState
     final baseName = (productMap['name'] as String?)?.trim() ?? '';
     final baseBrand = (productMap['brand'] as String?)?.trim() ?? '';
     final baseDesc = (productMap['description'] as String?)?.trim() ?? '';
-    final baseCatId = productMap['category_id']?.toString().trim();
+    final customCatId =
+        specs[DiscoveryRepository.customCategoryIdKey]?.toString().trim();
+    final baseCatId = (customCatId != null && customCatId.isNotEmpty)
+        ? customCatId
+        : productMap['category_id']?.toString().trim();
     final basePriceNum = (listing['price'] as num?)?.toDouble();
     final basePrice = basePriceNum != null
         ? (basePriceNum == basePriceNum.roundToDouble()
@@ -1406,12 +1412,24 @@ class _MerchantProductEditorSheetState
       final client = ref.read(supabaseClientProvider);
       final rows = await client
           .from('categories')
-          .select('id, name')
+          .select('id, name, slug')
           .eq('is_active', true)
           .order('sort_order', ascending: true);
 
       if (!mounted) return;
       final cats = List<DataMap>.from(rows);
+      final hasBoutique = cats.any((c) {
+        final name = (c['name'] ?? '').toString();
+        final slug = (c['slug'] ?? '').toString();
+        return DiscoveryRepository.isBoutiqueClothingText('$name $slug');
+      });
+      if (!hasBoutique) {
+        cats.add({
+          'id': DiscoveryRepository.boutiqueClothingFallbackId,
+          'name': DiscoveryRepository.boutiqueClothingCategory.name,
+          'slug': DiscoveryRepository.boutiqueClothingCategory.slug,
+        });
+      }
       final hasPreselected = _selectedCategoryId != null &&
           cats.any((c) => c['id'].toString() == _selectedCategoryId);
       setState(() {
@@ -1426,6 +1444,72 @@ class _MerchantProductEditorSheetState
       if (!mounted) return;
       setState(() => _loadingCategories = false);
     }
+  }
+
+  Future<({String categoryId, bool isCustomBoutique})> _resolveCategoryForSave(
+    SupabaseClient client,
+  ) async {
+    final selectedId = _selectedCategoryId!.trim();
+    if (selectedId != DiscoveryRepository.boutiqueClothingFallbackId) {
+      return (categoryId: selectedId, isCustomBoutique: false);
+    }
+
+    // 1. Check if Boutique & Clothing now exists in Supabase categories table
+    try {
+      final existing = await client
+          .from('categories')
+          .select('id')
+          .eq('slug', DiscoveryRepository.boutiqueClothingCategory.slug)
+          .maybeSingle();
+      final existingId = existing?['id']?.toString().trim() ?? '';
+      if (existingId.isNotEmpty) {
+        return (categoryId: existingId, isCustomBoutique: false);
+      }
+    } catch (_) {}
+
+    // 2. Try creating the Boutique & Clothing row directly if RLS permits
+    try {
+      final inserted = await client
+          .from('categories')
+          .insert({
+            'name': DiscoveryRepository.boutiqueClothingCategory.name,
+            'slug': DiscoveryRepository.boutiqueClothingCategory.slug,
+            'icon_name': DiscoveryRepository.boutiqueClothingCategory.iconName,
+            'description':
+                DiscoveryRepository.boutiqueClothingCategory.description,
+            'sort_order': _categories.length + 1,
+            'is_active': true,
+          })
+          .select('id')
+          .single();
+      final insertedId = inserted['id']?.toString().trim() ?? '';
+      if (insertedId.isNotEmpty) {
+        return (categoryId: insertedId, isCustomBoutique: false);
+      }
+    } catch (_) {}
+
+    // 3. Fallback when RLS blocks inserting into categories:
+    // Use a valid DB category FK while tagging specifications with Boutique & Clothing
+    final realCategories = _categories
+        .where(
+          (c) =>
+              c['id']?.toString().trim() !=
+              DiscoveryRepository.boutiqueClothingFallbackId,
+        )
+        .toList();
+    if (realCategories.isEmpty) {
+      throw const AppException(
+        'Unable to resolve a database category. Please add Boutique & Clothing in Supabase categories.',
+      );
+    }
+    final generalCat = realCategories.firstWhere(
+      (c) => (c['name'] ?? '').toString().toLowerCase().contains('general'),
+      orElse: () => realCategories.first,
+    );
+    return (
+      categoryId: generalCat['id'].toString().trim(),
+      isCustomBoutique: true,
+    );
   }
 
   String _mimeTypeForExtension(String ext) {
@@ -1702,9 +1786,16 @@ class _MerchantProductEditorSheetState
         descText = _descCtrl.text.trim();
       }
 
+      final resolvedCategory = await _resolveCategoryForSave(client);
       final specifications = <String, dynamic>{
         if (photoDetailsPayload.isNotEmpty)
           'photo_details': photoDetailsPayload,
+        if (resolvedCategory.isCustomBoutique) ...{
+          DiscoveryRepository.customCategoryKey:
+              DiscoveryRepository.boutiqueClothingCategory.name,
+          DiscoveryRepository.customCategoryIdKey:
+              DiscoveryRepository.boutiqueClothingFallbackId,
+        },
       };
 
       final availability = parsedStock <= 5 ? 'LOW_STOCK' : 'IN_STOCK';
@@ -1722,7 +1813,7 @@ class _MerchantProductEditorSheetState
         }
 
         await client.from('products').update({
-          'category_id': _selectedCategoryId,
+          'category_id': resolvedCategory.categoryId,
           'name': primaryProductName,
           'brand': brandText.isNotEmpty ? brandText : 'Generic',
           'description': descText.isNotEmpty ? descText : null,
@@ -1779,7 +1870,7 @@ class _MerchantProductEditorSheetState
         final productRow = await client
             .from('products')
             .insert({
-              'category_id': _selectedCategoryId,
+              'category_id': resolvedCategory.categoryId,
               'name': primaryProductName,
               'brand': brandText.isNotEmpty ? brandText : 'Generic',
               'description': descText.isNotEmpty ? descText : null,
@@ -1816,6 +1907,8 @@ class _MerchantProductEditorSheetState
         });
       }
 
+      ref.invalidate(categoriesProvider);
+      ref.invalidate(featuredProductsProvider);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {

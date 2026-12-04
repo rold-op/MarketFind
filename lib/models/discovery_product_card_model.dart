@@ -71,6 +71,8 @@ class DiscoveryProductCardModel {
 
   factory DiscoveryProductCardModel.fromJson(Map<String, dynamic> json) {
     final category = _asMap(json['categories']);
+    final specs = _asMap(json['specifications']);
+    final customCategory = _readNullableText(specs, 'custom_category');
     final images = json['product_images'] as List?;
     final listings = json['store_products'] as List?;
 
@@ -140,7 +142,7 @@ class DiscoveryProductCardModel {
       name: _readNonEmpty(json, 'name', 'Unnamed Item'),
       brand: _readNonEmpty(json, 'brand', 'Generic'),
       modelNumber: _readNullableText(json, 'model_number'),
-      categoryName: _readNonEmpty(category, 'name', 'General'),
+      categoryName: customCategory ?? _readNonEmpty(category, 'name', 'General'),
       imageUrl: resolvedImg,
       lowestPrice: minPrice,
       highestPrice: maxPrice,

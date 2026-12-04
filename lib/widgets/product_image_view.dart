@@ -77,6 +77,17 @@ class ProductImageView extends StatelessWidget {
         text.contains('appliance')) {
       return 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=600&q=80';
     }
+    if (text.contains('cloth') ||
+        text.contains('boutique') ||
+        text.contains('botique') ||
+        text.contains('shirt') ||
+        text.contains('dress') ||
+        text.contains('abaya') ||
+        text.contains('hijab') ||
+        text.contains('apparel') ||
+        text.contains('fashion')) {
+      return 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?auto=format&fit=crop&w=600&q=80';
+    }
     if (text.contains('bag') || text.contains('backpack')) {
       return 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=600&q=80';
     }
@@ -100,6 +111,17 @@ class ProductImageView extends StatelessWidget {
         text.contains('grocery') ||
         text.contains('rice')) {
       return AppIconGlyph.cart;
+    }
+    if (text.contains('cloth') ||
+        text.contains('boutique') ||
+        text.contains('botique') ||
+        text.contains('shirt') ||
+        text.contains('dress') ||
+        text.contains('abaya') ||
+        text.contains('hijab') ||
+        text.contains('apparel') ||
+        text.contains('fashion')) {
+      return AppIconGlyph.shirt;
     }
     return AppIconGlyph.shoppingBag;
   }

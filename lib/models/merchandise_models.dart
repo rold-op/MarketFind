@@ -103,6 +103,8 @@ class MerchandiseCategory {
       case 'hardware':
         return AppIconGlyph.wrench;
       case 'dry_goods':
+        return AppIconGlyph.inventory;
+      case 'clothing_boutique':
         return AppIconGlyph.shirt;
       default:
         return AppIconGlyph.category;

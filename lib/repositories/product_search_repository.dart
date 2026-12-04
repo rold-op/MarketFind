@@ -7,6 +7,7 @@ import '../models/product_model.dart';
 import '../models/search_filter_state.dart';
 import '../models/store_model.dart';
 import '../models/store_product_listing.dart';
+import 'discovery_repository.dart';
 
 class ProductSearchRepository {
   final SupabaseClient _client;
@@ -91,16 +92,52 @@ class ProductSearchRepository {
     final safeOffset = offset >= 0 ? offset : 0;
     final trimmedQuery = filters.query.trim();
     final trimmedCategory = filters.categoryId?.trim();
+    final isLocalBoutiqueFilter =
+        trimmedCategory == DiscoveryRepository.boutiqueClothingFallbackId;
 
     try {
+      if (isLocalBoutiqueFilter) {
+        final discoveryRepo = DiscoveryRepository(_client);
+        var items = await discoveryRepo.fetchProductsByCategory(
+          category: DiscoveryRepository.boutiqueClothingCategory,
+          limit: safeLimit > 50 ? safeLimit : 80,
+        );
+        if (trimmedQuery.isNotEmpty) {
+          final q = trimmedQuery.toLowerCase();
+          items = items.where((item) {
+            return item.name.toLowerCase().contains(q) ||
+                item.brand.toLowerCase().contains(q) ||
+                item.categoryName.toLowerCase().contains(q);
+          }).toList();
+        }
+        if (filters.minPrice != null) {
+          items = items
+              .where(
+                (i) => i.lowestPrice != null && i.lowestPrice! >= filters.minPrice!,
+              )
+              .toList();
+        }
+        if (filters.maxPrice != null) {
+          items = items
+              .where(
+                (i) => i.lowestPrice != null && i.lowestPrice! <= filters.maxPrice!,
+              )
+              .toList();
+        }
+        if (filters.onlyInStock) {
+          items = items.where((i) => i.storeCount > 0).toList();
+        }
+        return items;
+      }
+
       final rows = await _client.rpc(
         'search_marketfind_products',
         params: {
           'p_query': trimmedQuery.isEmpty ? null : trimmedQuery,
-          'p_category_id':
-              (trimmedCategory != null && trimmedCategory.isNotEmpty)
-                  ? trimmedCategory
-                  : null,
+          'p_category_id': (trimmedCategory != null &&
+                  trimmedCategory.isNotEmpty)
+              ? trimmedCategory
+              : null,
           'p_min_price': filters.minPrice,
           'p_max_price': filters.maxPrice,
           'p_only_in_stock': filters.onlyInStock,

@@ -89,6 +89,7 @@ class _MerchantStoreSetupScreenState
     'School & Office Supplies',
     'Basic Hardware & Electrical',
     'Dry Goods, Accessories & Daily Sundries',
+    'Boutique & Clothing',
     'Groceries & Market',
     'Pharmacy & Health',
     'Hardware & Supplies',

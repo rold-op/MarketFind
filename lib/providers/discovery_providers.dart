@@ -29,6 +29,13 @@ final featuredProductsProvider =
       .fetchFeaturedProducts(categoryId: categoryId);
 });
 
+final categoryProductsProvider = FutureProvider.autoDispose
+    .family<List<DiscoveryProductCardModel>, CategoryModel>((ref, category) {
+  return ref
+      .watch(discoveryRepositoryProvider)
+      .fetchProductsByCategory(category: category);
+});
+
 final nearbyStoresProvider =
     FutureProvider.autoDispose<List<StoreModel>>((ref) {
   final coords = ref.watch(selectedLocationProvider);

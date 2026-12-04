@@ -8,9 +8,11 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/app_enums.dart';
+import '../../models/chat_models.dart';
 import '../../models/product_model.dart';
 import '../../models/store_product_listing.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/chat_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../util/formatters.dart';
 import '../../widgets/app_icon.dart';
@@ -39,6 +41,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
   final PageController _galleryController = PageController();
   int _selectedStoreIdx = 0;
   int _currentImageIdx = 0;
+  bool _openingChat = false;
 
   @override
   void didUpdateWidget(covariant ProductDetailsScreen oldWidget) {
@@ -88,6 +91,43 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
       context.pop();
     } else {
       context.go('/shopper/home');
+    }
+  }
+
+  Future<void> _openChatWithSeller({
+    required StoreProductListing listing,
+    required ProductModel product,
+    required String productName,
+    required String? productImageUrl,
+    required double? productPrice,
+  }) async {
+    if (_openingChat) return;
+    setState(() => _openingChat = true);
+    try {
+      final conv =
+          await ref.read(chatRepositoryProvider).getOrCreateConversation(
+                storeId: listing.storeId,
+                storeName: listing.storeName,
+                storeLogoUrl: listing.storeLogoUrl,
+                productId: product.id,
+                productName: productName,
+                productImageUrl: productImageUrl,
+                productPrice: productPrice,
+              );
+      if (!mounted) return;
+      await context.push(
+        '/chat/${conv.id}',
+        extra: ChatRoomLaunchArgs(conversation: conv, isMerchant: false),
+      );
+      if (mounted) {
+        ref.invalidate(chatConversationsProvider(false));
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.error(context, AppException.fromError(e).userMessage);
+      }
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
     }
   }
 
@@ -830,6 +870,15 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 primaryText: primaryText,
                 subtleText: subtleText,
                 accentColor: accentColor,
+                openingChat: _openingChat,
+                onChatSeller: () => _openChatWithSeller(
+                  listing: selectedListing,
+                  product: product,
+                  productName: activeProductName,
+                  productImageUrl:
+                      galleryImages[safeImageIdx] ?? product.primaryImageUrl,
+                  productPrice: activePrice,
+                ),
                 onViewStore: () =>
                     context.push('/shopper/store/${selectedListing.storeId}'),
               ),
@@ -1108,6 +1157,8 @@ class _StoreProfileActionCard extends StatelessWidget {
   final Color primaryText;
   final Color subtleText;
   final Color accentColor;
+  final bool openingChat;
+  final VoidCallback onChatSeller;
   final VoidCallback onViewStore;
 
   const _StoreProfileActionCard({
@@ -1117,6 +1168,8 @@ class _StoreProfileActionCard extends StatelessWidget {
     required this.primaryText,
     required this.subtleText,
     required this.accentColor,
+    required this.openingChat,
+    required this.onChatSeller,
     required this.onViewStore,
   });
 
@@ -1294,26 +1347,98 @@ class _StoreProfileActionCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-
-              // Horizontally Aligned Compact "View Store" Button
-              Material(
-                color: viewBtnBg,
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  onTap: onViewStore,
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Action Row: Primary "Chat Seller" + Secondary "View Store"
+          Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: AppColors.primaryMaroon,
                   borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: Alignment.center,
-                    child: Text(
-                      'View Store',
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontFamily,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: accentColor,
+                  child: InkWell(
+                    onTap: openingChat ? null : onChatSeller,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (openingChat)
+                            const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.pureWhite,
+                              ),
+                            )
+                          else
+                            const AppIcon(
+                              AppIconGlyph.chat,
+                              size: 16,
+                              color: AppColors.pureWhite,
+                            ),
+                          const SizedBox(width: 7),
+                          const Flexible(
+                            child: Text(
+                              'Chat Seller',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.pureWhite,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Material(
+                  color: viewBtnBg,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    onTap: onViewStore,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppIcon(
+                            AppIconGlyph.shopWindow,
+                            size: 16,
+                            color: accentColor,
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              'View Store',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: accentColor,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

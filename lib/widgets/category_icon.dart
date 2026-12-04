@@ -142,6 +142,8 @@ class CategoryIcon extends StatelessWidget {
     }
     if (_hasAny(text, const [
       'cloth',
+      'boutique',
+      'botique',
       'fashion',
       'apparel',
       'wear',
@@ -149,6 +151,9 @@ class CategoryIcon extends StatelessWidget {
       'shoe',
       'bag',
       'garment',
+      'hijab',
+      'abaya',
+      'dress',
     ])) {
       return CategoryIconKind.fashion;
     }

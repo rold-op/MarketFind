@@ -1,10 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:marketfind/core/theme/app_theme.dart';
 import 'package:marketfind/data/ph_merchandise_seed.dart';
 import 'package:marketfind/features/merchandise/merchandise_catalog_screen.dart';
 import 'package:marketfind/features/merchandise/merchandise_product_detail_screen.dart';
+import 'package:marketfind/features/shopper/category_products_screen.dart';
+import 'package:marketfind/features/shopper/shopper_home_screen.dart';
+import 'package:marketfind/models/category_model.dart';
+import 'package:marketfind/models/discovery_product_card_model.dart';
 import 'package:marketfind/models/merchandise_models.dart';
+import 'package:marketfind/providers/discovery_providers.dart';
+import 'package:marketfind/repositories/discovery_repository.dart';
 import 'package:marketfind/services/offline_merchandise_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,8 +21,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('Seed taxonomy covers all 6 PH categories and all 8 rice variants', () {
-    expect(PhMerchandiseSeed.categories.length, 6);
+  test('Seed taxonomy covers all 7 PH categories and all 8 rice variants', () {
+    expect(PhMerchandiseSeed.categories.length, 7);
+    expect(
+      PhMerchandiseSeed.categories.any((c) => c.name == 'Boutique & Clothing'),
+      isTrue,
+    );
 
     final products = PhMerchandiseSeed.initialProducts();
     final riceProduct = products.firstWhere((p) => p.id == 'prod_ph_rice');
@@ -50,6 +61,8 @@ void main() {
     expect(hasMatch('malagkit'), isTrue);
     expect(hasMatch('tsinelas'), isTrue);
     expect(hasMatch('balde'), isTrue);
+    expect(hasMatch('boutique'), isTrue);
+    expect(hasMatch('hijab'), isTrue);
   });
 
   test(
@@ -143,7 +156,7 @@ void main() {
   });
 
   testWidgets(
-      'MerchandiseCatalogScreen renders 6 categories and filters by local alias',
+      'MerchandiseCatalogScreen renders 7 categories and filters by local alias',
       (tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -187,5 +200,108 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, 320));
     await tester.pumpAndSettle();
     expect(find.text('GRO-RIC-SIN-25KG'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ShopperHomeScreen See all lists only categories and pressing a category shows its products',
+      (tester) async {
+    const schoolCategory = CategoryModel(
+      id: 'cat-1',
+      name: 'School Supplies',
+      slug: 'school-supplies',
+      iconName: 'school',
+    );
+    const groceriesCategory = CategoryModel(
+      id: 'cat-2',
+      name: 'Groceries',
+      slug: 'groceries',
+      iconName: 'cart',
+    );
+    const boutiqueDress = DiscoveryProductCardModel(
+      productId: 'prod-dress-1',
+      name: 'Floral Summer Dress',
+      brand: 'Amani Boutique',
+      categoryName: 'Boutique & Clothing',
+      lowestPrice: 650.0,
+      storeCount: 1,
+    );
+    const schoolNotebook = DiscoveryProductCardModel(
+      productId: 'prod-nb-1',
+      name: 'Spiral Notebook 80 Leaves',
+      brand: 'Cattleya',
+      categoryName: 'School Supplies',
+      lowestPrice: 35.0,
+      storeCount: 2,
+    );
+
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, __) => const ShopperHomeScreen(),
+        ),
+        GoRoute(
+          path: '/shopper/category/:id',
+          builder: (_, state) => CategoryProductsScreen(
+            categoryId: state.pathParameters['id'] ?? '',
+            initialCategory: state.extra is CategoryModel
+                ? state.extra as CategoryModel
+                : null,
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          categoriesProvider.overrideWith(
+            (ref) async => const [schoolCategory, groceriesCategory],
+          ),
+          featuredProductsProvider.overrideWith(
+            (ref) async => const <DiscoveryProductCardModel>[],
+          ),
+          categoryProductsProvider(
+            DiscoveryRepository.boutiqueClothingCategory,
+          ).overrideWith((ref) async => const [boutiqueDress]),
+          categoryProductsProvider(
+            schoolCategory,
+          ).overrideWith((ref) async => const [schoolNotebook]),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.lightTheme,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap "See all" in the Category section
+    await tester.ensureVisible(find.text('See all'));
+    await tester.tap(find.text('See all'));
+    await tester.pumpAndSettle();
+
+    // Category list sheet opens with NO "All Items" entry inside the sheet
+    expect(find.text('3 categories available'), findsOneWidget);
+    expect(
+      find.text('Browse all products across every category'),
+      findsNothing,
+    );
+    expect(find.text('Boutique & Clothing'), findsAtLeastNWidgets(1));
+
+    // Press Boutique & Clothing -> opens CategoryProductsScreen showing the dress
+    await tester.tap(find.text('Boutique & Clothing').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Floral Summer Dress'), findsOneWidget);
+    expect(find.text('Spiral Notebook 80 Leaves'), findsNothing);
+
+    // Switch to School Supplies -> shows ONLY School Supplies items
+    await tester.tap(find.text('School Supplies'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Spiral Notebook 80 Leaves'), findsOneWidget);
+    expect(find.text('Floral Summer Dress'), findsNothing);
   });
 }

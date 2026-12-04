@@ -5,6 +5,7 @@ import 'package:iconoir_flutter/regular/brightness_window.dart';
 import 'package:iconoir_flutter/regular/camera.dart';
 import 'package:iconoir_flutter/regular/cart.dart';
 import 'package:iconoir_flutter/regular/cash.dart';
+import 'package:iconoir_flutter/regular/chat_bubble.dart';
 import 'package:iconoir_flutter/regular/check.dart';
 import 'package:iconoir_flutter/regular/check_circle.dart';
 import 'package:iconoir_flutter/regular/city.dart';
@@ -64,6 +65,7 @@ import 'package:iconoir_flutter/regular/refresh.dart';
 import 'package:iconoir_flutter/regular/restart.dart';
 import 'package:iconoir_flutter/regular/search.dart';
 import 'package:iconoir_flutter/regular/search_window.dart';
+import 'package:iconoir_flutter/regular/send_diagonal.dart';
 import 'package:iconoir_flutter/regular/settings.dart';
 import 'package:iconoir_flutter/regular/shield_check.dart';
 import 'package:iconoir_flutter/regular/shirt.dart';
@@ -86,6 +88,7 @@ import 'package:iconoir_flutter/regular/wrench.dart';
 import 'package:iconoir_flutter/regular/xmark.dart';
 import 'package:iconoir_flutter/regular/xmark_circle.dart';
 import 'package:iconoir_flutter/solid/camera.dart';
+import 'package:iconoir_flutter/solid/chat_bubble.dart';
 import 'package:iconoir_flutter/solid/check_circle.dart';
 import 'package:iconoir_flutter/solid/filter.dart';
 import 'package:iconoir_flutter/solid/heart.dart';
@@ -106,6 +109,8 @@ enum AppIconGlyph {
   cart,
   cash,
   category,
+  chat,
+  chatActive,
   check,
   checkCircle,
   checkCircleSolid,
@@ -173,6 +178,7 @@ enum AppIconGlyph {
   restart,
   search,
   searchOff,
+  send,
   settings,
   shirt,
   shop,
@@ -247,6 +253,8 @@ class AppIcon extends StatelessWidget {
       AppIconGlyph.cart => Cart(width: s, height: s, color: c),
       AppIconGlyph.cash => Cash(width: s, height: s, color: c),
       AppIconGlyph.category => ViewGrid(width: s, height: s, color: c),
+      AppIconGlyph.chat => ChatBubble(width: s, height: s, color: c),
+      AppIconGlyph.chatActive => ChatBubbleSolid(width: s, height: s, color: c),
       AppIconGlyph.check => Check(width: s, height: s, color: c),
       AppIconGlyph.checkCircle => CheckCircle(width: s, height: s, color: c),
       AppIconGlyph.checkCircleSolid =>
@@ -318,6 +326,7 @@ class AppIcon extends StatelessWidget {
       AppIconGlyph.restart => Restart(width: s, height: s, color: c),
       AppIconGlyph.search => Search(width: s, height: s, color: c),
       AppIconGlyph.searchOff => SearchWindow(width: s, height: s, color: c),
+      AppIconGlyph.send => SendDiagonal(width: s, height: s, color: c),
       AppIconGlyph.settings => Settings(width: s, height: s, color: c),
       AppIconGlyph.shirt => Shirt(width: s, height: s, color: c),
       AppIconGlyph.shop => Shop(width: s, height: s, color: c),
